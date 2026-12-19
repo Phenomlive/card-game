@@ -14,7 +14,7 @@ Every game's options can be changed in the lobby before the game starts.
 
 ## Running locally
 
-You need Node.js 18 or later.
+You need Node.js 22.19 or later (the builders use the version in `.node-version`).
 
 ```bash
 npm install
