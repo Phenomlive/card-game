@@ -1,4 +1,4 @@
-import { Card, FULL_RANKS, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
+import { Card, FULL_RANKS, SUITS, SUIT_SYMBOL, Suit, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
 import { Play, trickWinner, wouldWin } from '../../core/trick';
 import { Action, BaseView, GameEngine, NEXT, Prompt } from '../../core/types';
 import { callBridgeBot } from './bot';
@@ -14,6 +14,7 @@ export interface CallBridgeOptions {
   mustTrump: boolean;        // void in led suit => must play a spade if you have one
   mustBeat: boolean;         // must play a winning card when possible
   redealWeak: boolean;       // redeal if a hand has no spade or no picture card
+  announceVoids: boolean;    // tell the table which suits each player was dealt none of (e.g. "♥ off")
 }
 
 export interface CallBridgeState {
@@ -24,6 +25,7 @@ export interface CallBridgeState {
   dealer: number;
   phase: 'call' | 'play' | 'trickDone' | 'roundDone' | 'over';
   hands: Card[][];
+  voids: Suit[][];       // suits each seat was dealt none of (announced at the deal)
   calls: (number | null)[];
   tricks: number[];
   trick: Play[];
@@ -36,7 +38,9 @@ export interface CallBridgeState {
   winReason: string | null;
 }
 
-export type CallBridgeView = BaseView & { calls: (number | null)[]; tricks: number[] };
+export type CallBridgeView = BaseView & { calls: (number | null)[]; tricks: number[]; voids: Suit[][] };
+
+const offLabel = (suits: Suit[]) => suits.map(x => SUIT_SYMBOL[x]).join(' ');
 
 const strength = (c: Card) => rankOf(c);
 const fmt = (tenths: number) => (tenths / 10).toFixed(1).replace(/\.0$/, '');
@@ -56,6 +60,7 @@ function deal(s: CallBridgeState): CallBridgeState {
   return {
     ...s, dealNo, hands, phase: 'call', calls: [null, null, null, null], tricks: [0, 0, 0, 0],
     trick: [], turn: NEXT(s.dealer), lastTrick: null, roundSummary: null,
+    voids: hands.map(h => SUITS.filter(su => !h.some(c => suitOf(c) === su))),
   };
 }
 
@@ -124,7 +129,7 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
   name: 'Call Bridge',
   defaultOptions: {
     minCall: 1, rounds: 5, targetScore: 0, overtrickBonus: true, overtrickPenalty: false, overtrickThreshold: 2,
-    eightInstantWin: true, mustTrump: true, mustBeat: false, redealWeak: true,
+    eightInstantWin: true, mustTrump: true, mustBeat: false, redealWeak: true, announceVoids: true,
   },
   optionFields: [
     { key: 'rounds', label: 'Number of hands', type: 'number', min: 1, max: 20, help: 'Used when target score is 0' },
@@ -137,11 +142,12 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
     { key: 'mustTrump', label: 'Must play a spade when void', type: 'bool' },
     { key: 'mustBeat', label: 'Must play a winning card if possible', type: 'bool' },
     { key: 'redealWeak', label: 'Redeal hands with no spade or no picture card', type: 'bool' },
+    { key: 'announceVoids', label: 'Announce void suits at the deal (e.g. “♥ off”)', type: 'bool' },
   ],
 
   init(opts, seed) {
     return deal({
-      opts, seed, dealNo: 0, round: 0, dealer: 0, phase: 'call', hands: [], calls: [], tricks: [], trick: [], turn: 1,
+      opts, seed, dealNo: 0, round: 0, dealer: 0, phase: 'call', hands: [], voids: [], calls: [], tricks: [], trick: [], turn: 1,
       scores: [0, 0, 0, 0], history: [], lastTrick: null, roundSummary: null, winner: null, winReason: null,
     });
   },
@@ -187,11 +193,14 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
 
   viewFor(s, seat, names) {
     const nm = (i: number) => names[i] ?? `Seat ${i + 1}`;
+    // Voids are public at the deal (table convention: "my hearts are off").
+    const announced: Suit[][] = s.opts.announceVoids && s.voids?.length ? s.voids : [[], [], [], []];
     let prompt: Prompt | null = null;
     if (s.phase === 'call' && s.turn === seat) {
       const buttons = [];
       for (let n = s.opts.minCall; n <= 13; n++) buttons.push({ label: String(n), action: { type: 'call', n } });
-      prompt = { title: 'How many tricks will you win?', buttons };
+      const mine = announced[seat];
+      prompt = { title: (mine.length ? `You have no ${offLabel(mine)} — announced to the table. ` : '') + 'How many tricks will you win?', buttons };
     }
     let status = '';
     if (s.phase === 'call') status = s.turn === seat ? 'Your call' : `${nm(s.turn)} is calling…`;
@@ -210,8 +219,13 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
       trickWinner: s.phase === 'trickDone' ? trickWinner(s.trick, 'S', strength) : null,
       turn: s.phase === 'call' || s.phase === 'play' ? s.turn : null,
       sitOut: null,
-      seatInfo: [0, 1, 2, 3].map(i => `Call ${s.calls[i] ?? '–'} · Won ${s.tricks[i]} · ${fmt(s.scores[i])} pts`),
-      badges: ['Trump: ♠ Spades', `Game ${handsLabel}`, ...(s.opts.overtrickPenalty ? [`Penalty at +${s.opts.overtrickThreshold} over`] : [])],
+      seatInfo: [0, 1, 2, 3].map(i => `Call ${s.calls[i] ?? '–'} · Won ${s.tricks[i]} · ${fmt(s.scores[i])} pts` + (announced[i].length ? ` · ${offLabel(announced[i])} off` : '')),
+      badges: [
+        'Trump: ♠ Spades',
+        `Game ${handsLabel}`,
+        ...(s.opts.overtrickPenalty ? [`Penalty at +${s.opts.overtrickThreshold} over`] : []),
+        ...announced.flatMap((v, i) => (v.length ? [`${i === seat ? 'You' : nm(i)}: ${offLabel(v)} off`] : [])),
+      ],
       status,
       prompt,
       score: {
@@ -224,6 +238,7 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
       lastTrick: s.lastTrick,
       calls: s.calls,
       tricks: s.tricks,
+      voids: announced,
     };
   },
 

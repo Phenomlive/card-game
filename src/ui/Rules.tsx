@@ -6,7 +6,8 @@ const RULES: Record<GameId, { title: string; body: string[] }> = {
     title: 'Call Bridge',
     body: [
       '4 players, 52 cards, 13 each. Spades are always trump. Card order: A K Q J 10 … 2.',
-      'After the deal, each player calls how many tricks they expect to win (from the minimum call up to 13).',
+      'After the deal, any suit a player has no cards in is announced to the table (e.g. “♥ off”). This can be turned off in the options.',
+      'Each player then calls how many tricks they expect to win (from the minimum call up to 13).',
       'You must follow the led suit. If you cannot, you must play a spade if you have one (can be turned off). The highest spade wins, otherwise the highest card of the led suit.',
       'Scoring: make your call → +call. Each extra trick adds +0.1 (optional). Fail → −call.',
       'Overtrick penalty (optional): taking call + N or more tricks counts as a failure (−call).',

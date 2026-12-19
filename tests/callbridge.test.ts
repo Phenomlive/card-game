@@ -30,3 +30,26 @@ describe('call bridge play', () => {
       simulate(E, { overtrickPenalty: seed % 2 === 0, mustBeat: seed % 3 === 0, targetScore: seed % 5 === 0 ? 15 : 0, eightInstantWin: seed % 4 !== 0 }, seed);
   });
 });
+
+describe('call bridge void announcement', () => {
+  it('announces suits a player was dealt none of, to everyone', () => {
+    // find a deal where some seat is void in a suit
+    for (let seed = 1; seed < 500; seed++) {
+      const s = E.init(o, seed);
+      const seat = s.voids.findIndex(v => v.length > 0);
+      if (seat < 0) continue;
+      const suit = s.voids[seat][0];
+      expect(s.hands[seat].some(c => c[0] === suit)).toBe(false);
+      const other = (seat + 1) % 4;
+      const v = E.viewFor(s, other, ['A', 'B', 'C', 'D']);
+      expect(v.seatInfo[seat]).toMatch(/off$/);
+      expect(v.badges.some(b => b.includes('off'))).toBe(true);
+      // turned off: nothing is revealed
+      const quiet = E.viewFor({ ...s, opts: { ...o, announceVoids: false } }, other, ['A', 'B', 'C', 'D']);
+      expect(quiet.seatInfo[seat]).not.toMatch(/off/);
+      expect(quiet.badges.some(b => b.includes('off'))).toBe(false);
+      return;
+    }
+    throw new Error('no void found in 500 deals');
+  });
+});
