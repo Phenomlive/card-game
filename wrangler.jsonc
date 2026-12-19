@@ -1,11 +1,20 @@
-// Cloudflare Workers config: the site is purely static, so it is served as Worker static assets.
-// Build with `npm run build` first; `wrangler deploy` uploads ./dist.
+// Cloudflare Workers config: the static site plus a small room server for online games.
+// `npm run build` then `npx wrangler deploy`. Local test of both together: `npm run build && npx wrangler dev`.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "card-game",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Only these paths run the Worker; the site itself is served without counting as Worker requests.
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "GameRoom" }]
+  },
+  // SQLite-backed Durable Objects are the kind available on the free plan.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameRoom"] }]
 }
