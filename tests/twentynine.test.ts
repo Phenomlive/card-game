@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { twentyNineEngine as E, legalCards, TwentyNineState } from '../src/games/twentynine/engine';
+import { simulate } from './helpers';
+
+const o = E.defaultOptions;
+
+function playState(over: Partial<TwentyNineState>): TwentyNineState {
+  const s = E.init(o, 5);
+  return {
+    ...s, phase: 'play', bidder: 0, highBid: 16, target: 16, kind: 'suit', trump: 'S', revealed: false,
+    single: null, trick: [], ...over,
+  };
+}
+
+describe('29 trump reveal', () => {
+  const hands = [[], ['S7', 'D9', 'C11'], [], []];
+  const trick = [{ seat: 0, card: 'H11' }];
+  it('optional reveal: void player may discard anything', () => {
+    const s = playState({ hands, trick, turn: 1, opts: { ...o, trumpRevealOptional: true } });
+    expect(legalCards(s, 1).sort()).toEqual(['C11', 'D9', 'S7']);
+  });
+  it('compulsory reveal: void player must call for trump first', () => {
+    const s = playState({ hands, trick, turn: 1, opts: { ...o, trumpRevealOptional: false } });
+    expect(legalCards(s, 1)).toEqual([]);
+    expect('error' in E.apply(s, 1, { type: 'play', card: 'D9' })).toBe(true);
+    const r = E.apply(s, 1, { type: 'reveal' });
+    expect('state' in r).toBe(true);
+    if ('state' in r) expect(legalCards(r.state, 1)).toEqual(['S7']); // revealer must trump
+  });
+  it('hidden trump does not win until revealed', () => {
+    const t = [{ seat: 0, card: 'H8' }, { seat: 1, card: 'S7' }, { seat: 2, card: 'H7' }, { seat: 3, card: 'D7' }];
+    const hidden = E.systemStep(playState({ trick: t, phase: 'trickDone', hands: [['H9'], ['S8'], ['H10'], ['D8']] }))!.state;
+    expect(hidden.turn).toBe(0);
+    const shown = E.systemStep(playState({ trick: t, phase: 'trickDone', revealed: true, hands: [['H9'], ['S8'], ['H10'], ['D8']] }))!.state;
+    expect(shown.turn).toBe(1);
+  });
+});
+
+describe('29 contracts', () => {
+  it('no trump: highest of led suit wins even over a spade', () => {
+    const t = [{ seat: 0, card: 'H8' }, { seat: 1, card: 'S11' }, { seat: 2, card: 'H9' }, { seat: 3, card: 'D7' }];
+    const s = E.systemStep(playState({ kind: 'nt', trump: null, trick: t, phase: 'trickDone', hands: [['H7'], ['S8'], ['H10'], ['D8']] }))!.state;
+    expect(s.turn).toBe(2);
+  });
+  it('reverse: 7 wins, points unchanged', () => {
+    const t = [{ seat: 0, card: 'H11' }, { seat: 1, card: 'H7' }, { seat: 2, card: 'H9' }, { seat: 3, card: 'H14' }];
+    const s = E.systemStep(playState({ kind: 'reverse', trump: null, trick: t, phase: 'trickDone', hands: [['C7'], ['C8'], ['C9'], ['C10']] }))!.state;
+    expect(s.turn).toBe(1);
+    expect(s.points).toEqual([0, 6]); // J3 + 9:2 + A1 to team B (seat 1)
+  });
+  it('pair lowers the bidder side target by 4 (min 16) and raises opponents by 4', () => {
+    const base = playState({ revealed: true, wonSinceReveal: [true, true], target: 20, highBid: 20, turn: 0, hands: [['S13', 'S12', 'H7'], [], [], []] });
+    const r = E.apply(base, 0, { type: 'pair' });
+    expect('state' in r && r.state.target).toBe(16);
+    const opp = { ...base, turn: 1, hands: [[], ['S13', 'S12', 'H7'], [], []] };
+    const r2 = E.apply(opp, 1, { type: 'pair' });
+    expect('state' in r2 && r2.state.target).toBe(24);
+  });
+  it('seventh card sets trump from the bidder’s 7th card', () => {
+    let s = E.init(o, 11);
+    // everyone passes except seat 1 who bids 16
+    s = (E.apply(s, 1, { type: 'bid', n: 16 }) as any).state;
+    s = (E.apply(s, 2, { type: 'passBid' }) as any).state;
+    s = (E.apply(s, 3, { type: 'passBid' }) as any).state;
+    s = (E.apply(s, 0, { type: 'passBid' }) as any).state;
+    expect(s.phase).toBe('trump');
+    s = (E.apply(s, 1, { type: 'trump', choice: 'seventh' }) as any).state;
+    expect(s.trump).toBe(s.hands[1][6][0]);
+  });
+  it('doubling multiplies the result', () => {
+    let s = playState({ phase: 'trickDone', tricksPlayed: 7, mult: 2, target: 20, points: [10, 0], hands: [[], [], [], []],
+      trick: [{ seat: 0, card: 'C7' }, { seat: 1, card: 'C8' }, { seat: 2, card: 'C10' }, { seat: 3, card: 'D7' }] });
+    s = E.systemStep(s)!.state;
+    expect(s.history.at(-1)!.delta).toEqual([-2, 0]);
+  });
+});
+
+describe('29 simulations', () => {
+  it('bot-only games always finish legally under every option set', () => {
+    for (let seed = 1; seed <= 200; seed++)
+      simulate(E, { trumpRevealOptional: seed % 2 === 0, allowDouble: seed % 3 !== 0, targetPoints: 3 }, seed);
+  });
+  it('special contracts and single hand play through', () => {
+    for (const choice of ['nt', 'reverse', 'seventh', 'H']) {
+      for (let seed = 1; seed <= 30; seed++) {
+        let s = E.init({ ...o, allowDouble: false }, seed);
+        s = (E.apply(s, 1, { type: 'bid', n: 16 }) as any).state;
+        for (const p of [2, 3, 0]) s = (E.apply(s, p, { type: 'passBid' }) as any).state;
+        s = (E.apply(s, 1, { type: 'trump', choice }) as any).state;
+        expect(s.phase).toBe('single');
+        for (const p of [0, 1, 2, 3]) s = (E.apply(s, p, { type: 'single', yes: p === 2 && seed % 2 === 0 }) as any).state;
+        expect(s.phase).toBe('play');
+        if (seed % 2 === 0) expect(s.single).toBe(2);
+        // finish the hand with bots
+        let guard = 0;
+        while (s.phase !== 'roundDone' && s.phase !== 'over') {
+          if (++guard > 500) throw new Error('stuck');
+          const pend = E.pending(s);
+          if (!pend.length) { s = E.systemStep(s)!.state; continue; }
+          const v = E.viewFor(s, pend[0], ['a', 'b', 'c', 'd']);
+          const r = E.apply(s, pend[0], E.botAct(v, Math.random));
+          if ('error' in r) throw new Error(r.error);
+          s = r.state;
+        }
+      }
+    }
+  });
+});
