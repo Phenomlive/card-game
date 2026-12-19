@@ -11,7 +11,7 @@ import { useCountdown } from './useCountdown';
 const POS = ['bottom', 'left', 'top', 'right'] as const;
 
 export function Table() {
-  const { view, names, room, leave, lobby } = useApp();
+  const { view, names, room, leave, lobby, mySeat } = useApp();
   const [selected, setSelected] = useState<Card[]>([]);
   const [showScores, setShowScores] = useState(false);
   const [showLast, setShowLast] = useState(false);
@@ -26,7 +26,7 @@ export function Table() {
   const rel = (seat: number) => (seat - me + 4) % 4;
   const myTurn = view.turn === me;
   const select = view.prompt?.select;
-  const isHost = room.role !== 'client';
+  const isHost = lobby?.owner === mySeat;
   const teams = GAME_LIST.find(g => g.id === view.game)!.teams;
 
   const onCard = (c: Card) => {
@@ -94,7 +94,7 @@ export function Table() {
           <button onClick={() => setShowRules(true)}>Rules</button>
           <button
             onClick={() => {
-              if (confirm(isHost && lobby?.online ? 'Leave and close the room for everyone?' : 'Leave the game?')) leave();
+              if (confirm(room.role === 'host' ? 'Leave and close the room for everyone?' : 'Leave the game?')) leave();
             }}
           >
             Leave

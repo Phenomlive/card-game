@@ -5,7 +5,7 @@ import { useApp } from '../store';
 import { Rules } from './Rules';
 
 export function Home() {
-  const { startLocal, createOnline, join, notice, clearNotice } = useApp();
+  const { startLocal, createOnline, join, notice, clearNotice, serverMode } = useApp();
   const [name, setName] = useState(() => localStorage.getItem('cardtable-name') || '');
   const [game, setGame] = useState<GameId>(() => (localStorage.getItem('cardtable-game') as GameId) || 'callbridge');
   const [code, setCode] = useState(() => new URL(location.href).searchParams.get('room') || '');
@@ -83,7 +83,13 @@ export function Home() {
           </div>
         </section>
       )}
-      <footer>Online play is peer-to-peer: the host's browser runs the game, so keep the host tab open.</footer>
+      <footer>
+        {serverMode === false
+          ? "Online play is peer-to-peer: the host's browser runs the game, so keep the host tab open."
+          : serverMode
+            ? 'Online games run on the server: nobody, not even the host, can see your cards.'
+            : ''}
+      </footer>
       {rulesFor && <Rules game={rulesFor} onClose={() => setRulesFor(null)} />}
     </div>
   );

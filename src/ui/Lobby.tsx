@@ -16,7 +16,7 @@ export function Lobby() {
         <button onClick={leave}>Cancel</button>
       </div>
     );
-  const isHost = room.role !== 'client';
+  const isHost = lobby.owner === mySeat;
   const engine = ENGINES[lobby.gameId];
   const meta = GAME_LIST.find(g => g.id === lobby.gameId)!;
   const link = lobby.code ? `${location.origin}${location.pathname}?room=${lobby.code}` : '';
@@ -42,13 +42,11 @@ export function Lobby() {
               <h2>
                 Room code: <span className="room-code">{lobby.code}</span>
               </h2>
-              {isHost && (
-                <div className="row">
-                  <input readOnly value={link} onFocus={e => e.target.select()} />
-                  <button onClick={copy}>{copied ? 'Copied!' : 'Copy invite link'}</button>
-                </div>
-              )}
-              {isHost && <p className="hint">Send the link to friends. Empty seats are filled with bots when you start.</p>}
+              <div className="row">
+                <input readOnly value={link} onFocus={e => e.target.select()} />
+                <button onClick={copy}>{copied ? 'Copied!' : 'Copy invite link'}</button>
+              </div>
+              <p className="hint">Send the link to friends. Empty seats are filled with bots when the game starts.</p>
             </>
           ) : (
             <h2>Creating room…</h2>
@@ -142,7 +140,7 @@ export function Lobby() {
           Start game
         </button>
       ) : (
-        <p className="hint center">Waiting for the host to start…</p>
+        <p className="hint center">Waiting for {lobby.owner >= 0 ? lobby.seats[lobby.owner].name : 'the host'} to start…</p>
       )}
       {showRules && <Rules game={lobby.gameId} onClose={() => setShowRules(false)} />}
     </div>
