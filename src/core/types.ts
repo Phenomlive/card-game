@@ -1,0 +1,74 @@
+import { Card } from './cards';
+import { Play } from './trick';
+
+export type GameId = 'hearts' | 'callbridge' | 'twentynine';
+export type Action = { type: string; [k: string]: any };
+
+export interface PromptButton { label: string; action: Action; primary?: boolean }
+export interface Prompt {
+  title: string;
+  buttons: PromptButton[];
+  /** Ask the player to select `count` cards from their hand, then send {type: actionType, cards}. */
+  select?: { count: number; label: string; actionType: string };
+}
+
+/** Everything a single seat is allowed to see. Display-ready so the UI can stay generic. */
+export interface BaseView {
+  game: GameId;
+  seat: number;
+  phase: string;
+  hand: Card[];
+  legal: Card[];               // cards this seat may play right now
+  handCounts: number[];
+  trick: Play[];
+  trickWinner: number | null;  // set while a finished trick is shown
+  turn: number | null;
+  sitOut: number | null;       // seat not playing this hand (29 single hand)
+  seatInfo: string[];          // one short line per seat (calls, tricks, etc.)
+  badges: string[];            // e.g. "Trump: ♠", "Bid 18 (Team A)"
+  status: string;              // whose turn / what is happening
+  prompt: Prompt | null;
+  score: { headers: string[]; rows: (string | number)[][] };
+  roundSummary: string[] | null;
+  over: boolean;
+  result: string | null;
+  lastTrick: Play[] | null;
+  /** Turn clock, added by the runner: seats on the clock and ms left (relative, so clock skew does not matter). */
+  timer?: { seats: number[]; endsIn: number; total: number };
+}
+
+export interface OptionField {
+  key: string;
+  label: string;
+  type: 'bool' | 'number' | 'select';
+  min?: number;
+  max?: number;
+  step?: number;
+  choices?: { value: string | number; label: string }[];
+  help?: string;
+}
+
+export interface SystemStep<S> { state: S; delay: number }
+
+export interface GameEngine<S = any, O = any, V extends BaseView = BaseView> {
+  id: GameId;
+  name: string;
+  defaultOptions: O;
+  optionFields: OptionField[];
+  init(options: O, seed: number): S;
+  apply(state: S, seat: number, action: Action): { state: S } | { error: string };
+  /** Seats whose input the game is waiting for. Empty = waiting on a system step (or over). */
+  pending(state: S): number[];
+  /** Automatic transitions (collect a finished trick, start next hand) with a display delay. */
+  systemStep(state: S): SystemStep<S> | null;
+  viewFor(state: S, seat: number, names: string[]): V;
+  isOver(state: S): boolean;
+  /** Bots see only their own view, so they cannot cheat. */
+  botAct(view: V, rand: () => number): Action;
+}
+
+export const NEXT = (seat: number, n = 1) => (seat + n) % 4;
+
+export function teamName(team: number) {
+  return team === 0 ? 'Team A' : 'Team B';
+}
