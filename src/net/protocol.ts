@@ -1,6 +1,8 @@
 import { Action, BaseView, GameId } from '../core/types';
 import { SeatSlot } from '../session/runner';
 
+// Shared by the browser and the Cloudflare server, so nothing here may touch the DOM.
+
 export const PEER_PREFIX = 'cardtable-bd-v1-';
 
 export interface LobbyState {
@@ -11,20 +13,36 @@ export interface LobbyState {
   started: boolean;
   online: boolean;
   turnSeconds: number; // 0 = no turn timer
+  /** Seat of the player who controls the room (options, kicking, start). -1 = nobody yet. */
+  owner: number;
+}
+
+/** Settings a player sends when creating a room on the server. */
+export interface CreateRoom {
+  gameId: GameId;
+  options: any;
+  turnSeconds: number;
 }
 
 export type ClientMsg =
-  | { t: 'hello'; name: string; token: string }
+  | { t: 'hello'; name: string; token: string; create?: CreateRoom }
   | { t: 'sit'; seat: number }
   | { t: 'act'; action: Action }
-  | { t: 'leave' };
+  | { t: 'leave' }
+  // Room owner only:
+  | { t: 'game'; id: GameId; opts?: any }
+  | { t: 'options'; opts: any }
+  | { t: 'timer'; sec: number }
+  | { t: 'seatKind'; seat: number; kind: 'bot' | 'open' }
+  | { t: 'start' }
+  | { t: 'toLobby' };
 
 export type HostMsg =
   | { t: 'welcome'; seat: number }
   | { t: 'lobby'; lobby: LobbyState; you: number }
   | { t: 'view'; view: BaseView | null; names: string[] }
   | { t: 'error'; msg: string }
-  | { t: 'kicked'; msg: string };
+  | { t: 'kicked'; msg: string; reason?: 'taken' | 'missing' };
 
 export interface RoomListener {
   lobby(lobby: LobbyState, mySeat: number): void;
@@ -35,11 +53,12 @@ export interface RoomListener {
 }
 
 export interface Room {
+  /** local = vs bots; host = peer-to-peer host; client = anyone else (including all players on the server). */
   role: 'local' | 'host' | 'client';
   act(action: Action): void;
   sit(seat: number): void;
   leave(): void;
-  // host only
+  // room owner only
   setGame?(id: GameId): void;
   setOptions?(opts: any): void;
   setTurnSeconds?(sec: number): void;
@@ -47,6 +66,8 @@ export interface Room {
   start?(): void;
   backToLobby?(): void;
 }
+
+export const CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ2-9]{5}$/;
 
 export function makeCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -61,14 +82,4 @@ export function makeToken(): string {
   const a = new Uint32Array(4);
   crypto.getRandomValues(a);
   return Array.from(a, n => n.toString(36)).join('');
-}
-
-/** Per-tab identity so a refresh reconnects to the same seat, while two tabs are two players. */
-export function myToken(): string {
-  let t = sessionStorage.getItem('cardtable-token');
-  if (!t) {
-    t = makeToken();
-    sessionStorage.setItem('cardtable-token', t);
-  }
-  return t;
 }

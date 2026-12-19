@@ -1,6 +1,7 @@
 import { Peer, type DataConnection } from 'peerjs';
 import { Action } from '../core/types';
-import { ClientMsg, HostMsg, PEER_PREFIX, Room, RoomListener, myToken } from './protocol';
+import { ClientMsg, HostMsg, PEER_PREFIX, Room, RoomListener } from './protocol';
+import { myToken } from './identity';
 import { ICE_SERVERS } from './ice';
 
 export class ClientRoom implements Room {

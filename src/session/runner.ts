@@ -72,6 +72,8 @@ export class GameRunner {
     this.timer = null;
     this.scheduleTurnTimer();
     if (this.stopped || this.engine.isOver(this.state)) return;
+    // Everyone has left: pause instead of letting bots play out the game to an empty table.
+    if (!this.seats.some(s => s.kind === 'human' && s.connected)) return;
     const pending = this.engine.pending(this.state);
     const bot = pending.find(s => this.isBot(s));
     if (bot !== undefined) {
