@@ -1,6 +1,6 @@
 # Card Table: Call Bridge · 29 · Hearts
 
-A browser card game you can play against bots or with friends online. **There is no backend.** The whole app is a static site, and online games run peer-to-peer.
+A browser card game you can play against bots or with friends online. Deployed on Cloudflare, online games run on a small room server (a Worker with Durable Objects, free plan, no credit card), so nobody can see anyone else's cards. On any plain static host it falls back to peer-to-peer play, with no server at all.
 
 ## Games
 
@@ -21,27 +21,41 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # rule tests + thousands of simulated bot games
 npm run build      # production build in dist/
+npm run dev:server # build, then run the site + room server locally (http://localhost:8787)
 ```
 
-## How online play works (without a backend)
+`npm run dev` has no room server, so online rooms there use peer-to-peer mode.
 
-- The **host** clicks *Create online room* and gets a 5-letter code and an invite link.
-- Friends join with the code or by opening the link. Empty seats are filled by bots when the host starts the game.
-- Browsers connect directly using WebRTC. Only the first introduction goes through the free public **PeerJS** signaling server, which needs no account.
-- The **host's browser runs the game.** It shuffles, enforces the rules, plays the bots, and sends each player only what they're allowed to see, so other players' hands are never sent.
+## How online play works
+
+- One player clicks *Create online room* and gets a 5-letter code and an invite link. Friends join with either. Empty seats are filled by bots when the game starts.
+- The room creator controls the options, seats and start. If they drop out, the next player in the room takes over until they're back.
 - **Turn timer** (lobby setting: Off or 15–90 s; online rooms default to 30 s): if a player doesn't act in time, a bot makes the move for them, so an idle player can't stall the table.
-- If a player refreshes or drops out, a bot plays their seat until they reconnect. They automatically get their seat back.
-- **Keep the host tab open.** Closing it ends the game.
-- A few very strict networks (some corporate or campus Wi-Fi) block direct peer-to-peer connections. If friends can't connect, add a free TURN server in [src/net/ice.ts](src/net/ice.ts). For example, Metered's "Open Relay" has a free tier and needs no card.
+- If a player refreshes or drops out, a bot plays their seat until they reconnect, and they automatically get their seat back.
+
+The app picks one of two modes by itself:
+
+**Room server (deployed on Cloudflare).** The game runs in a Durable Object, one per room ([worker/room.ts](worker/room.ts)). Players' browsers connect over WebSocket, and each receives only their own view, so no one, not even the room's creator, can find other hands with the browser's developer tools. Anyone can leave without ending the game. The room is saved, so it survives server restarts. A room is deleted 6 hours after everyone has left. Games against bots never touch the server.
+
+**Peer-to-peer (any other static host, or `npm run dev`).** Used when `/api/health` doesn't answer.
+- The host's browser runs the game, and browsers connect directly using WebRTC. Only the first introduction goes through the free public **PeerJS** signaling server.
+- Other players still only receive their own cards, but the host's browser holds the whole game in memory, and closing the host tab ends the game.
+- A few very strict networks block direct connections. In that case, add a free TURN server in [src/net/ice.ts](src/net/ice.ts).
+
+To keep the static site on another host but use a room server on Cloudflare, build with `VITE_ROOM_SERVER=https://your-worker.workers.dev npm run build`.
 
 ## Free deployment (no credit card)
 
-The site is static (`npm run build` produces `dist/`), so any static host works. All of these are free with no credit card.
+All of these are free with no credit card. Only Cloudflare runs the room server; the others serve the static site with peer-to-peer online play.
 
-### Option 1: Cloudflare Pages (recommended: unlimited bandwidth)
+### Option 1: Cloudflare Workers (recommended: includes the room server)
 1. Push this repo to GitHub.
-2. Go to dash.cloudflare.com, then **Workers & Pages → Create → Pages → Connect to Git**, and pick the repo.
-3. Set the build command to `npm run build` and the output directory to `dist`. Click Deploy.
+2. Go to dash.cloudflare.com, then **Workers & Pages → Create → Import a repository**, and pick the repo.
+3. Set the build command to `npm run build`. Leave the deploy command as `npx wrangler deploy`. Click Deploy.
+
+[wrangler.jsonc](wrangler.jsonc) sets up both the static site and the room server. Or deploy from your own machine with `npm run deploy`; the first time, wrangler asks you to log in.
+
+Free plan limits reset daily at 00:00 UTC. If a limit is reached, online rooms stop working until then; you are never charged. The limits are 100,000 requests and 13,000 GB-s of Durable Object time a day. That's roughly 29 hours of active games a day across all rooms, and a paused room waiting for a human costs nothing.
 
 ### Option 2: Netlify
 1. Go to app.netlify.com, then **Add new site → Import from Git**, and pick the repo.
@@ -61,9 +75,11 @@ src/
   core/        cards, shuffling (crypto seed), trick resolution, engine interface
   games/       one folder per game: engine.ts (pure rules), bot.ts, rules.ts
   session/     runner.ts: authoritative game loop (bots, timers, auto-steps)
-  net/         PeerJS host/client, message protocol, ICE config
+  net/         core.ts (room: lobby, seats, owner, game; shared with the server),
+               server.ts (WebSocket client), host.ts/client.ts (peer-to-peer), protocol
+worker/        Cloudflare Worker + GameRoom Durable Object (the room server)
   ui/          React screens: Home, Lobby, Table, Rules
 tests/         rule unit tests + bot-vs-bot simulations
 ```
 
-Each game is a pure state machine (`init`, `apply`, `pending`, `systemStep`, `viewFor`, `botAct`). The same engine runs in single-player mode and as the online host. Bots only receive their own player's view, so they can't cheat. To add a new game, implement `GameEngine` in `src/core/types.ts` and register it in `src/games/index.ts`.
+Each game is a pure state machine (`init`, `apply`, `pending`, `systemStep`, `viewFor`, `botAct`). The same engine and room code run in single-player mode, in the peer-to-peer host and on the room server. Bots only receive their own player's view, so they can't cheat. To add a new game, implement `GameEngine` in `src/core/types.ts` and register it in `src/games/index.ts`.
