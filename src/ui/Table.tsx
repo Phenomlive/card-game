@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Card, SUIT_SYMBOL, isRed, suitOf } from '../core/cards';
+import { useEffect, useRef, useState } from 'react';
+import { Card, SUIT_NAME, SUIT_SYMBOL, Suit, isRed, suitOf } from '../core/cards';
 import { Play } from '../core/trick';
 import { GAME_LIST } from '../games';
 import { useApp } from '../store';
@@ -9,7 +9,8 @@ import { Modal } from './Modal';
 import { useCountdown } from './useCountdown';
 import { SuitText } from './SuitText';
 import { useMuted, useSounds } from './useSounds';
-import { Scoreboard, TrumpInfo } from '../core/types';
+import { useTwoTap } from './prefs';
+import { Scoreboard, Splash, TrumpInfo } from '../core/types';
 
 const POS = ['bottom', 'left', 'top', 'right'] as const;
 
@@ -28,6 +29,46 @@ export function Table() {
   const selectKey = view?.prompt?.select ? view.phase + view.hand.length : '';
   useEffect(() => setSelected([]), [selectKey]);
 
+  // A new table moment (trump revealed, pair, hearts broken): splash it in the middle for a few seconds.
+  // Not on the first view, so refreshing or rejoining mid-hand doesn't replay an old one.
+  const [splash, setSplash] = useState<Splash | null>(null);
+  const prevSplashKey = useRef<string | null | undefined>(undefined);
+  const splashNow = view?.splash ?? null;
+  const splashKey = view ? splashNow?.key ?? null : undefined;
+  useEffect(() => {
+    const was = prevSplashKey.current;
+    prevSplashKey.current = splashKey;
+    if (was !== undefined && splashKey && splashKey !== was && splashNow) {
+      setSplash(splashNow);
+      const t = setTimeout(() => setSplash(null), 3200);
+      return () => clearTimeout(t);
+    }
+    if (!splashKey) setSplash(null);
+  }, [splashKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Speech bubbles: each new bid/call/pass shows at the speaker's seat for a moment.
+  const [bubbles, setBubbles] = useState<Record<number, { text: string; n: number } | undefined>>({});
+  const prevSpeechN = useRef<number | null | undefined>(undefined);
+  const bubbleTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  const speech = view?.speech ?? null;
+  const speechN = view ? speech?.n ?? null : undefined;
+  useEffect(() => {
+    const was = prevSpeechN.current;
+    prevSpeechN.current = speechN;
+    if (was === undefined || !speech || speechN === was) return;
+    const seat = speech.seat;
+    setBubbles(m => ({ ...m, [seat]: { text: speech.text, n: speech.n } }));
+    clearTimeout(bubbleTimers.current[seat]);
+    bubbleTimers.current[seat] = setTimeout(() => setBubbles(m => ({ ...m, [seat]: undefined })), 2600);
+  }, [speechN]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => Object.values(bubbleTimers.current).forEach(clearTimeout), []);
+
+  // Tap twice to play: the first tap lifts the card.
+  const [twoTap] = useTwoTap();
+  const [lifted, setLifted] = useState<Card | null>(null);
+  const liftKey = view ? `${view.turn}:${view.hand.length}:${view.phase}` : '';
+  useEffect(() => setLifted(null), [liftKey]);
+
   if (!view || !room) return null;
   const me = view.seat;
   const rel = (seat: number) => (seat - me + 4) % 4;
@@ -43,8 +84,20 @@ export function Table() {
       setSelected(sel => (sel.includes(c) ? sel.filter(x => x !== c) : sel.length < select.count ? [...sel, c] : sel));
       return;
     }
-    if (myTurn && view.legal.includes(c)) room.act({ type: 'play', card: c });
+    if (!myTurn || !view.legal.includes(c)) return;
+    if (twoTap && lifted !== c) {
+      setLifted(c);
+      return;
+    }
+    setLifted(null);
+    room.act({ type: 'play', card: c });
   };
+
+  /** A human whose connection dropped: the runner marks the name, and a bot plays for them meanwhile. */
+  const AWAY = ' (away)';
+  const isAway = (seat: number) => !!names[seat]?.endsWith(AWAY);
+  const shownName = (seat: number) => (isAway(seat) ? names[seat].slice(0, -AWAY.length) : names[seat]);
+  const awayTurn = view.turn !== null && view.turn !== me && isAway(view.turn);
 
   const onClock = (seat: number) => msLeft !== null && !!view.timer?.seats.includes(seat);
   const clockFor = (seat: number) => {
@@ -61,14 +114,27 @@ export function Table() {
   const seatBox = (seat: number) => {
     const pos = POS[rel(seat)];
     const out = view.sitOut === seat;
+    const away = isAway(seat);
+    const bubble = bubbles[seat];
     return (
-      <div key={seat} className={`seat seat-${pos}${view.turn === seat ? ' active' : ''}${out ? ' out' : ''}`}>
+      <div key={seat} className={`seat seat-${pos}${view.turn === seat ? ' active' : ''}${out ? ' out' : ''}${away ? ' away' : ''}`}>
+        {bubble && (
+          <div key={bubble.n} className="bubble" role="status">
+            <SuitText text={bubble.text} />
+          </div>
+        )}
         <div className="seat-label">
           {teams && <span className={'team-tag t' + (seat % 2)}>{seat % 2 === 0 ? 'A' : 'B'}</span>}
-          <b>{names[seat]}</b>
+          <b>{shownName(seat)}</b>
           {seat === me && ' (you)'}
         </div>
+        {away && (
+          <div className="away-tag" title="Their connection dropped. A bot plays for them until they come back.">
+            <span className="away-dot" /> Reconnecting… bot playing
+          </div>
+        )}
         <div className="seat-info">{out ? 'Sitting out' : <SuitText text={view.seatInfo[seat]} />}</div>
+        {seat !== me && !!view.offSuits?.[seat]?.length && <OffChips suits={view.offSuits[seat]} who={`${names[seat]} has`} />}
         {clockFor(seat)}
         {seat !== me && !out && (
           <div className="opp-hand">
@@ -117,13 +183,37 @@ export function Table() {
       {view.scoreboard && <ScoreStrip board={view.scoreboard} me={me} teams={teams} onOpen={() => setShowScores(true)} />}
 
       <div className="felt">
-        {view.trump && <TrumpEmblem t={view.trump} />}
+        {view.trump && <TrumpEmblem t={view.trump} flash={!!splash?.trump} />}
+        {splash && (
+          <div key={splash.key} className={'reveal-splash' + (splash.red ? ' red' : '')} role="status" onClick={() => setSplash(null)}>
+            <div className="rs-label">{splash.label}</div>
+            <div className="rs-suit">{splash.symbol}</div>
+            <div className="rs-title">
+              <SuitText text={splash.title} />
+            </div>
+            {splash.detail && <div className="rs-by">{splash.detail}</div>}
+          </div>
+        )}
         {[0, 1, 2, 3].map(seatBox)}
-        <div className="trick">{view.trick.map(trickCard)}</div>
+        <div className={'trick' + (view.trickWinner !== null ? ' sweep-' + POS[rel(view.trickWinner)] : '')}>{view.trick.map(trickCard)}</div>
+        {view.phase === 'call' && view.trick.length === 0 && view.offSuits?.some(v => v.length > 0) && (
+          <div className="off-announce" role="status">
+            <div className="oa-title">Sides off</div>
+            {[0, 1, 2, 3]
+              .filter(s => view.offSuits![s].length > 0)
+              .map(s => (
+                <div key={s} className="oa-row">
+                  <span className="oa-name">{s === me ? 'You' : names[s]}</span>
+                  <OffChips suits={view.offSuits![s]} who={s === me ? 'You have' : `${names[s]} has`} />
+                </div>
+              ))}
+          </div>
+        )}
         <div className={'status' + (myTurn || onClock(me) ? ' mine' : '') + (onClock(me) && msLeft! <= 5000 ? ' hurry' : '')}>
-          <SuitText text={view.status} />
+          <SuitText text={awayTurn ? `${shownName(view.turn!)} is offline — a bot is playing for them` : view.status} />
           {onClock(me) && ` · ${Math.ceil(msLeft! / 1000)}s`}
         </div>
+        {lifted && <div className="tap-hint">Tap the card again to play it</div>}
       </div>
 
       <div className="bottom">
@@ -159,7 +249,7 @@ export function Table() {
                 card={c}
                 playable={playable}
                 dim={!select && myTurn && view.legal.length > 0 && !playable}
-                selected={selected.includes(c)}
+                selected={selected.includes(c) || lifted === c}
                 trump={isTrump(c)}
                 onClick={() => onCard(c)}
               />
@@ -173,23 +263,30 @@ export function Table() {
           <div className="modal">
             <h2>{view.over ? 'Game over' : 'Hand complete'}</h2>
             {view.result && <p className="result">{view.result}</p>}
-            <ul>
+            {view.scoreboard && <HandResult board={view.scoreboard} score={view.score} me={me} teams={teams} />}
+            <ul className="summary">
               {view.roundSummary.map((l, i) => (
                 <li key={i}>
                   <SuitText text={l} />
                 </li>
               ))}
             </ul>
-            <ScoreTable score={view.score} />
+            <details className="sheet">
+              <summary>Score sheet</summary>
+              <ScoreTable score={view.score} />
+            </details>
             {view.over ? (
               isHost ? (
                 <div className="row center">
-                  <button className="primary" onClick={() => room.backToLobby?.()}>
-                    Back to lobby
-                  </button>
+                  {room.rematch && (
+                    <button className="primary" onClick={() => room.rematch?.()}>
+                      Rematch
+                    </button>
+                  )}
+                  <button onClick={() => room.backToLobby?.()}>Back to lobby</button>
                 </div>
               ) : (
-                <p className="hint">Waiting for the host…</p>
+                <p className="hint">Waiting for the host to start a rematch or go back to the lobby…</p>
               )
             ) : (
               <p className="hint">Next hand starts shortly…</p>
@@ -221,15 +318,29 @@ export function Table() {
 }
 
 /** Big, always-visible trump indicator in the corner of the table. */
-function TrumpEmblem({ t }: { t: TrumpInfo }) {
+function TrumpEmblem({ t, flash }: { t: TrumpInfo; flash: boolean }) {
   const symbol = t.suit ? SUIT_SYMBOL[t.suit] : t.title === 'Hidden' ? '?' : '–';
   const red = t.suit ? isRed(t.suit + '2') : false;
   return (
-    <div className={'trump-emblem' + (t.suit ? '' : ' no-suit')} title={[t.title, t.note].filter(Boolean).join(' · ')}>
+    <div className={'trump-emblem' + (t.suit ? '' : ' no-suit') + (flash ? ' flash' : '')} title={[t.title, t.note].filter(Boolean).join(' · ')}>
       <div className="te-label">Trump</div>
       <div className={'te-suit' + (red ? ' red' : '')}>{symbol}</div>
       <div className="te-title">{t.title}</div>
       {t.note && <div className="te-note">{t.note}</div>}
+    </div>
+  );
+}
+
+/** "Side off" chips: each suit the seat holds none of, struck through. */
+function OffChips({ suits, who }: { suits: Suit[]; who: string }) {
+  return (
+    <div className="off-chips" title={`${who} no ${suits.map(s => SUIT_NAME[s].toLowerCase()).join(' or ')}`}>
+      {suits.map(s => (
+        <span key={s} className={'off-chip' + (isRed(s + '2') ? ' red' : '')}>
+          <span className="oc-sym">{SUIT_SYMBOL[s]}</span>
+          <span className="oc-off">off</span>
+        </span>
+      ))}
     </div>
   );
 }
@@ -279,6 +390,86 @@ function ScoreStrip({ board, me, teams, onOpen }: { board: Scoreboard; me: numbe
       ))}
     </div>
   );
+}
+
+/**
+ * End of a hand: each player's or team's progress bar fills up, this hand's change pops in, and the
+ * game total counts up to its new value.
+ */
+function HandResult({ board, score, me, teams }: { board: Scoreboard; score: { headers: string[]; rows: (string | number)[][] }; me: number; teams: boolean }) {
+  // The score sheet's last row is the total; the one before it is the hand just played.
+  const handRow = score.rows.length >= 2 ? score.rows[score.rows.length - 2] : null;
+  const deltaFor = (label: string) => {
+    const col = score.headers.findIndex(h => h === label || h.startsWith(label + ' ('));
+    if (!handRow || col < 1) return null;
+    const n = Number(handRow[col]);
+    return Number.isFinite(n) ? n : null;
+  };
+  return (
+    <div className="hand-result">
+      {board.lines.map((l, i) => {
+        const delta = deltaFor(l.label);
+        const pct = l.bar && l.bar.max ? Math.min(100, (l.bar.value / l.bar.max) * 100) : 0;
+        const tone = delta === null || delta === 0 ? 'neutral' : l.bar?.tone ?? (delta > 0 ? 'good' : 'bad');
+        return (
+          <div key={i} className={'hr-line' + (l.seats.includes(me) ? ' me' : '') + (l.leading ? ' lead' : '')} style={{ animationDelay: i * 90 + 'ms' }}>
+            <div className="hr-head">
+              {teams && <span className={'team-tag t' + (l.seats[0] % 2)}>{l.seats[0] % 2 === 0 ? 'A' : 'B'}</span>}
+              <span className="hr-name">
+                {l.label}
+                {l.seats.includes(me) && !teams && ' (you)'}
+              </span>
+              {l.leading && <span className="ss-lead" title="Leading">★</span>}
+              {delta !== null && (
+                <span className={'hr-delta ' + tone} style={{ animationDelay: 500 + i * 90 + 'ms' }}>
+                  {delta > 0 ? '+' : ''}
+                  {delta}
+                </span>
+              )}
+              <span className="hr-total">
+                <CountUp to={l.total} from={delta} />
+              </span>
+            </div>
+            {l.members && <div className="hr-members">{l.members}</div>}
+            {l.detail && (
+              <div className="hr-detail">
+                <SuitText text={l.detail} />
+              </div>
+            )}
+            {l.bar && (
+              <div className={'ss-bar hr-bar ' + l.bar.tone}>
+                <div style={{ ['--w' as any]: pct + '%', animationDelay: 150 + i * 90 + 'ms' }} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Counts a total up (or down) from before this hand's change to its new value. */
+function CountUp({ to, from }: { to: string; from: number | null }) {
+  const end = Number(to);
+  const decimals = (to.split('.')[1] ?? '').length;
+  const start = from !== null && Number.isFinite(end) ? end - from : end;
+  const [v, setV] = useState(start);
+  useEffect(() => {
+    if (!Number.isFinite(end) || start === end || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setV(end);
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now() + 500;
+    const tick = (now: number) => {
+      const k = Math.max(0, Math.min(1, (now - t0) / 700));
+      setV(start + (end - start) * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [to]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <>{Number.isFinite(end) ? v.toFixed(decimals) : to}</>;
 }
 
 function ScoreTable({ score }: { score: { headers: string[]; rows: (string | number)[][] } }) {

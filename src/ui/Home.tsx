@@ -4,6 +4,7 @@ import { GAME_LIST, GameMeta } from '../games';
 import { useApp } from '../store';
 import { CardView } from './CardView';
 import { Rules } from './Rules';
+import { useTwoTap } from './prefs';
 
 const HERO = ['S14', 'H13', 'C12', 'D11'];
 
@@ -13,6 +14,7 @@ export function Home() {
   const [game, setGame] = useState<GameId>(() => (localStorage.getItem('cardtable-game') as GameId) || 'callbridge');
   const [code, setCode] = useState(() => new URL(location.href).searchParams.get('room') || '');
   const [rulesFor, setRulesFor] = useState<GameId | null>(null);
+  const [twoTap, setTwoTap] = useTwoTap();
 
   useEffect(() => localStorage.setItem('cardtable-name', name), [name]);
   useEffect(() => localStorage.setItem('cardtable-game', game), [game]);
@@ -48,6 +50,10 @@ export function Home() {
         <label className="name-field">
           <span>Your name</span>
           <input value={name} maxLength={20} placeholder="Player" onChange={e => setName(e.target.value)} />
+        </label>
+        <label className="pref-row" title="The first tap lifts a card, the second plays it">
+          <input type="checkbox" className="switch" role="switch" checked={twoTap} onChange={e => setTwoTap(e.target.checked)} />
+          <span>Tap a card twice to play it</span>
         </label>
       </section>
 

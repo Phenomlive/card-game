@@ -29,10 +29,9 @@ export function useSounds(view: BaseView | null, teams: boolean, error: string, 
     const newPrompt = !!view.prompt && !p.prompt && view.turn !== me;
     if (myTurnNow || newPrompt) play('turn');
 
-    // 29: trump revealed, or the bid doubled.
-    const v = view as any;
-    const q = p as any;
-    if ((v.revealed && !q.revealed && view.phase === 'play') || (v.mult ?? 1) > (q.mult ?? 1)) play('reveal');
+    // A table moment (trump revealed, pair, hearts broken), or the 29 bid doubled.
+    const newSplash = !!view.splash && view.splash.key !== p.splash?.key;
+    if (newSplash || ((view as any).mult ?? 1) > ((p as any).mult ?? 1)) play('reveal');
 
     if (view.over && !p.over) {
       const leader = view.scoreboard?.lines.find(l => l.leading);
