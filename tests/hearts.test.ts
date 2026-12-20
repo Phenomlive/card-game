@@ -8,6 +8,14 @@ function base(over: Partial<HeartsState>): HeartsState {
 }
 
 describe('hearts rules', () => {
+  it('announces who broke hearts', () => {
+    const s = base({ hands: [['C5'], ['H3', 'S2'], [], []], turn: 1, trick: [{ seat: 0, card: 'C9' }], heartsBroken: false, brokenBy: null });
+    expect(E.viewFor(s, 0, ['A', 'B', 'C', 'D']).splash).toBeNull();
+    const r = E.apply(s, 1, { type: 'play', card: 'H3' });
+    if (!('state' in r)) throw new Error(r.error);
+    expect(E.viewFor(r.state, 0, ['A', 'B', 'C', 'D']).splash).toMatchObject({ label: 'Hearts broken', detail: 'B played the first heart' });
+    expect(E.viewFor(r.state, 1, ['A', 'B', 'C', 'D']).splash!.detail).toBe('You played the first heart');
+  });
   it('first lead must be 2 of clubs', () => {
     const s = base({ hands: [['C2', 'C5', 'H3'], [], [], []], turn: 0, firstTrick: true, trick: [] });
     expect(legalCards(s, 0)).toEqual(['C2']);

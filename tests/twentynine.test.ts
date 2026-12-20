@@ -12,6 +12,23 @@ function playState(over: Partial<TwentyNineState>): TwentyNineState {
   };
 }
 
+describe('29 speech', () => {
+  it('bids and passes are said; the trump choice stays secret', () => {
+    let s = E.init(o, 2);
+    const r1 = E.apply(s, s.turn, { type: 'bid', n: 17 });
+    if (!('state' in r1)) throw new Error(r1.error);
+    expect(r1.state.said).toMatchObject({ seat: s.turn, text: '17' });
+    s = r1.state;
+    const r2 = E.apply(s, s.turn, { type: 'passBid' });
+    if (!('state' in r2)) throw new Error(r2.error);
+    expect(r2.state.said).toMatchObject({ seat: s.turn, text: 'Pass', n: 2 });
+    const t = playState({ phase: 'trump', bidder: 1, turn: 1, said: r2.state.said });
+    const r3 = E.apply(t, 1, { type: 'trump', choice: 'H' });
+    if (!('state' in r3)) throw new Error(r3.error);
+    expect(r3.state.said).toEqual(r2.state.said); // nothing new said
+  });
+});
+
 describe('29 trump reveal', () => {
   const hands = [[], ['S7', 'D9', 'C11'], [], []];
   const trick = [{ seat: 0, card: 'H11' }];
@@ -26,6 +43,20 @@ describe('29 trump reveal', () => {
     const r = E.apply(s, 1, { type: 'reveal' });
     expect('state' in r).toBe(true);
     if ('state' in r) expect(legalCards(r.state, 1)).toEqual(['S7']); // revealer must trump
+  });
+  it('announces the trump reveal (who called) and then the pair', () => {
+    const s = playState({ hands, trick, turn: 1, opts: { ...o, trumpRevealOptional: false } });
+    const before = E.viewFor(s, 2, ['A', 'B', 'C', 'D']);
+    expect(before.trump!.suit).toBeNull();
+    expect(before.splash).toBeNull();
+    const r = E.apply(s, 1, { type: 'reveal' });
+    if (!('state' in r)) throw new Error('reveal refused');
+    const after = E.viewFor(r.state, 2, ['A', 'B', 'C', 'D']);
+    expect(after.trump!.suit).toBe('S');
+    expect(after.splash).toMatchObject({ label: 'Trump revealed', symbol: '♠', detail: 'B called for it', trump: true });
+    const paired = E.viewFor({ ...r.state, pairBy: 0, target: 16 }, 2, ['A', 'B', 'C', 'D']).splash!;
+    expect(paired.key).not.toBe(after.splash!.key);
+    expect(paired).toMatchObject({ title: 'K♠ + Q♠', detail: 'A · bidders now need 16' });
   });
   it('hidden trump does not win until revealed', () => {
     const t = [{ seat: 0, card: 'H8' }, { seat: 1, card: 'S7' }, { seat: 2, card: 'H7' }, { seat: 3, card: 'D7' }];

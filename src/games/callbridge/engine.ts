@@ -1,6 +1,6 @@
 import { Card, FULL_RANKS, SUITS, SUIT_SYMBOL, Suit, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
 import { Play, trickWinner, wouldWin } from '../../core/trick';
-import { Action, BaseView, GameEngine, NEXT, Prompt, Scoreboard } from '../../core/types';
+import { Action, BaseView, GameEngine, NEXT, Prompt, Scoreboard, Speech, withSpeech } from '../../core/types';
 import { callBridgeBot } from './bot';
 
 export interface CallBridgeOptions {
@@ -36,6 +36,7 @@ export interface CallBridgeState {
   roundSummary: string[] | null;
   winner: number | null;
   winReason: string | null;
+  said?: Speech | null;
 }
 
 export type CallBridgeView = BaseView & { calls: (number | null)[]; tricks: number[]; voids: Suit[][] };
@@ -159,8 +160,8 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
       if (!Number.isInteger(n) || n < s.opts.minCall || n > 13) return { error: 'Invalid call' };
       const calls = s.calls.slice();
       calls[seat] = n;
-      if (calls.every(c => c !== null)) return { state: { ...s, calls, phase: 'play', turn: NEXT(s.dealer) } };
-      return { state: { ...s, calls, turn: NEXT(seat) } };
+      const next: CallBridgeState = calls.every(c => c !== null) ? { ...s, calls, phase: 'play', turn: NEXT(s.dealer) } : { ...s, calls, turn: NEXT(seat) };
+      return withSpeech({ state: next }, s, seat, `Call ${n}`);
     }
     if (a.type === 'play') {
       if (s.phase !== 'play' || s.turn !== seat) return { error: 'Not your turn' };
@@ -200,7 +201,7 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
       const buttons = [];
       for (let n = s.opts.minCall; n <= 13; n++) buttons.push({ label: String(n), action: { type: 'call', n } });
       const mine = announced[seat];
-      prompt = { title: (mine.length ? `You have no ${offLabel(mine)} — announced to the table. ` : '') + 'How many tricks will you win?', buttons };
+      prompt = { title: (mine.length ? `Your ${offLabel(mine)} ${mine.length > 1 ? 'are' : 'is'} off (announced). ` : '') + 'How many tricks will you win?', buttons };
     }
     let status = '';
     if (s.phase === 'call') status = s.turn === seat ? 'Your call' : `${nm(s.turn)} is calling…`;
@@ -218,13 +219,12 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
       trickWinner: s.phase === 'trickDone' ? trickWinner(s.trick, 'S', strength) : null,
       turn: s.phase === 'call' || s.phase === 'play' ? s.turn : null,
       sitOut: null,
-      seatInfo: [0, 1, 2, 3].map(i => `Call ${s.calls[i] ?? '–'} · Won ${s.tricks[i]}` + (announced[i].length ? ` · ${offLabel(announced[i])} off` : '')),
+      seatInfo: [0, 1, 2, 3].map(i => `Call ${s.calls[i] ?? '–'} · Won ${s.tricks[i]}`),
+      offSuits: announced,
+      speech: s.said ?? null,
       scoreboard: scoreboardFor(s, nm),
       trump: { suit: 'S', title: 'Spades', note: 'Always trump' },
-      badges: [
-        ...(s.opts.overtrickPenalty ? [`Penalty at +${s.opts.overtrickThreshold} over`] : []),
-        ...announced.flatMap((v, i) => (v.length ? [`${i === seat ? 'You' : nm(i)}: ${offLabel(v)} off`] : [])),
-      ],
+      badges: s.opts.overtrickPenalty ? [`Penalty at +${s.opts.overtrickThreshold} over`] : [],
       status,
       prompt,
       score: {

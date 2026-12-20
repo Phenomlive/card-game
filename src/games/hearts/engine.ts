@@ -26,6 +26,8 @@ export interface HeartsState {
   taken: Card[][];
   tricksWon: number[];
   heartsBroken: boolean;
+  /** Who played the first heart this hand (optional: rooms saved before this field existed lack it). */
+  brokenBy?: number | null;
   firstTrick: boolean;
   scores: number[];
   history: number[][];
@@ -73,6 +75,7 @@ function deal(s: HeartsState): HeartsState {
     taken: [[], [], [], []],
     tricksWon: [0, 0, 0, 0],
     heartsBroken: false,
+    brokenBy: null,
     firstTrick: true,
     lastTrick: null,
     roundSummary: null,
@@ -176,9 +179,11 @@ export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = 
       const hands = s.hands.slice();
       hands[seat] = hands[seat].filter(c => c !== a.card);
       const trick = [...s.trick, { seat, card: a.card }];
-      const heartsBroken = s.heartsBroken || suitOf(a.card) === 'H';
-      if (trick.length === 4) return { state: { ...s, hands, trick, heartsBroken, phase: 'trickDone' } };
-      return { state: { ...s, hands, trick, heartsBroken, turn: NEXT(seat) } };
+      const breaks = !s.heartsBroken && suitOf(a.card) === 'H';
+      const heartsBroken = s.heartsBroken || breaks;
+      const brokenBy = breaks ? seat : s.brokenBy ?? null;
+      if (trick.length === 4) return { state: { ...s, hands, trick, heartsBroken, brokenBy, phase: 'trickDone' } };
+      return { state: { ...s, hands, trick, heartsBroken, brokenBy, turn: NEXT(seat) } };
     }
     return { error: 'Unknown action' };
   },
@@ -271,6 +276,13 @@ export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = 
       heartsBroken: s.heartsBroken,
       received: s.phase === 'play' && s.tricksWon.every(t => t === 0) ? s.received[seat] ?? [] : [],
       livePoints: live,
+      splash:
+        s.heartsBroken && s.brokenBy != null
+          ? {
+              key: `broken-${s.round}`, label: 'Hearts broken', symbol: '♥', red: true, title: 'Hearts can be led',
+              detail: `${s.brokenBy === seat ? 'You' : nm(s.brokenBy)} played the first heart`,
+            }
+          : null,
     };
   },
 

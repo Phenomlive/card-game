@@ -39,12 +39,50 @@ export interface BaseView {
   scoreboard?: Scoreboard;
   /** What this seat knows about trump. Absent = the game has no trump (Hearts) or none is set yet. */
   trump?: TrumpInfo;
+  /** Suits each seat has announced it holds none of ("♥ off"); shown as chips at the seats. */
+  offSuits?: Suit[][];
+  /** Latest table moment to announce; see Splash. */
+  splash?: Splash | null;
+  /** The latest thing a player said (a bid, call, pass, double), shown as a speech bubble at the seat. */
+  speech?: Speech | null;
+}
+
+/** Something a seat said. `n` counts up with each one, so the same words twice still show twice. */
+export interface Speech {
+  seat: number;
+  text: string;
+  n: number;
+}
+
+/** Record `text` as said by `seat` on a successful action. */
+export function withSpeech<S extends { said?: Speech | null }>(
+  res: { state: S } | { error: string },
+  prev: S,
+  seat: number,
+  text: string | null,
+): { state: S } | { error: string } {
+  if (!text || 'error' in res) return res;
+  return { state: { ...res.state, said: { seat, text, n: (prev.said?.n ?? 0) + 1 } } };
 }
 
 export interface TrumpInfo {
   suit: Suit | null; // null: no trump suit, or not known to this seat
   title: string; // e.g. "Spades", "Hidden", "No trump"
   note?: string; // e.g. "Always trump", "Only you know"
+}
+
+/**
+ * The latest moment worth announcing in the middle of the table (trump revealed, a pair declared,
+ * hearts broken). `key` is unique per event: the table shows the splash when it changes during play.
+ */
+export interface Splash {
+  key: string;
+  label: string;      // small caps line, e.g. "Trump revealed"
+  symbol: string;     // big centre glyph, e.g. "♥"
+  red?: boolean;
+  title: string;      // e.g. "Hearts"
+  detail?: string;    // e.g. "Mitu called for it"
+  trump?: boolean;    // also pulse the trump emblem
 }
 
 export interface ScoreLine {

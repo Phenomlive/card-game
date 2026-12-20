@@ -1,6 +1,6 @@
 import { Card, SUITS, SUIT_NAME, SUIT_SYMBOL, Suit, cardLabel, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
 import { Play, trickWinner } from '../../core/trick';
-import { Action, BaseView, GameEngine, NEXT, Prompt, PromptButton, ScoreLine, Scoreboard, TrumpInfo, teamName } from '../../core/types';
+import { Action, BaseView, GameEngine, NEXT, Prompt, PromptButton, ScoreLine, Scoreboard, Speech, Splash, TrumpInfo, teamName, withSpeech } from '../../core/types';
 import { ContractKind, RANKS_29, normalStrength, reverseStrength, sumPoints } from './rules';
 import { twentyNineBot } from './bot';
 
@@ -54,6 +54,7 @@ export interface TwentyNineState {
   roundSummary: string[] | null;
   winnerTeam: number | null;
   log: string[];
+  said?: Speech | null;
 }
 
 export type TwentyNineView = BaseView & {
@@ -161,6 +162,24 @@ function trumpInfo(s: TwentyNineState, seat: number, known: Suit | null): TrumpI
   return { suit: null, title: 'Hidden', note: 'Call for it when you can’t follow suit' };
 }
 
+/** Latest announcement for the middle of the table: the pair, else the trump reveal. */
+function splashFor(s: TwentyNineState, seat: number, nm: (i: number) => string): Splash | null {
+  if (!isTrumpContract(s) || !s.revealed || !s.trump || s.revealedBy === null) return null;
+  const who = (i: number) => (i === seat ? 'You' : nm(i));
+  const sym = SUIT_SYMBOL[s.trump];
+  const red = s.trump === 'H' || s.trump === 'D';
+  if (s.pairBy !== null) {
+    return {
+      key: `pair-${s.dealNo}`, label: 'Pair (marriage)', symbol: sym, red, title: `K${sym} + Q${sym}`,
+      detail: `${who(s.pairBy)} · bidders now need ${s.target}`,
+    };
+  }
+  return {
+    key: `reveal-${s.dealNo}`, label: 'Trump revealed', symbol: sym, red, title: SUIT_NAME[s.trump],
+    detail: `${who(s.revealedBy)} called for it`, trump: true,
+  };
+}
+
 function scoreRound(s: TwentyNineState, earlyFail = false): TwentyNineState {
   const summary: string[] = [];
   const delta = [0, 0];
@@ -217,81 +236,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
   },
 
   apply(s, seat, a: Action) {
-    switch (a.type) {
-      case 'bid':
-      case 'passBid': {
-        if (s.phase !== 'bid' || s.turn !== seat) return { error: 'Not your turn to bid' };
-        const bids = s.bids.slice();
-        let { highBid, bidder } = s;
-        if (a.type === 'bid') {
-          const n = Number(a.n);
-          if (!Number.isInteger(n) || n < Math.max(s.opts.minBid, highBid + 1) || n > 28) return { error: 'Invalid bid' };
-          bids[seat] = n;
-          highBid = n;
-          bidder = seat;
-        } else bids[seat] = 'pass';
-        const passed = bids.filter(b => b === 'pass').length;
-        if (passed === 4) return { state: deal({ ...s, dealer: NEXT(s.dealer) }) }; // everyone passed: redeal
-        if (passed === 3 && highBid > 0) return { state: { ...s, bids, highBid, bidder, phase: 'trump', turn: bidder } };
-        let t = NEXT(seat);
-        while (bids[t] === 'pass') t = NEXT(t);
-        return { state: { ...s, bids, highBid, bidder, turn: t } };
-      }
-      case 'trump': {
-        if (s.phase !== 'trump' || seat !== s.bidder) return { error: 'Not your choice' };
-        const c = a.choice as string;
-        const o = s.opts;
-        const valid = (SUITS as string[]).includes(c) || (c === 'seventh' && o.allowSeventh) || (c === 'nt' && o.allowNoTrump) || (c === 'reverse' && o.allowReverse);
-        if (!valid) return { error: 'Invalid contract' };
-        let next: TwentyNineState = { ...s, target: s.highBid, mult: 1 };
-        // Seventh card: the trump is the suit of the bidder's 7th card, known once the rest are dealt.
-        if (c === 'nt' || c === 'reverse' || c === 'seventh') next = { ...next, kind: c, trump: null };
-        else next = { ...next, kind: 'suit', trump: c as Suit };
-        return { state: afterTrumpChosen(next) };
-      }
-      case 'double':
-      case 'noDouble': {
-        if (s.phase !== 'double' || s.turn !== seat) return { error: 'Not your turn' };
-        if (s.doubleStage === 'double') {
-          if (a.type === 'double') return { state: { ...s, mult: 2, doubledBy: seat, doubleStage: 'redouble', doubleQueue: [s.bidder], turn: s.bidder } };
-          const q = s.doubleQueue.slice(1);
-          return { state: q.length ? { ...s, doubleQueue: q, turn: q[0] } : afterDouble(s) };
-        }
-        return { state: afterDouble({ ...s, mult: a.type === 'double' ? 4 : 2 }) };
-      }
-      case 'single': {
-        if (s.phase !== 'single' || s.singleAnswers[seat] !== null) return { error: 'Already answered' };
-        const ans = s.singleAnswers.slice();
-        ans[seat] = !!a.yes;
-        if (ans.some(x => x === null)) return { state: { ...s, singleAnswers: ans } };
-        let single: number | null = null;
-        for (let i = 1; i <= 4; i++) {
-          const p = NEXT(s.dealer, i);
-          if (ans[p]) { single = p; break; }
-        }
-        return { state: startPlay({ ...s, singleAnswers: ans, single, mult: single !== null ? 1 : s.mult }) };
-      }
-      case 'reveal': {
-        if (!canReveal(s, seat)) return { error: 'You cannot call for trump now' };
-        return { state: { ...s, revealed: true, revealedBy: seat, mustTrump: seat, log: [...s.log, `#${seat} called for trump`] } };
-      }
-      case 'pair': {
-        if (!canPair(s, seat)) return { error: 'You cannot declare a pair now' };
-        const target = team(seat) === team(s.bidder) ? Math.max(16, s.target - 4) : Math.min(28, s.target + 4);
-        return { state: { ...s, pairBy: seat, target, log: [...s.log, `#${seat} declared a pair`] } };
-      }
-      case 'play': {
-        if (s.phase !== 'play' || s.turn !== seat) return { error: 'Not your turn' };
-        if (!legalCards(s, seat).includes(a.card)) return { error: canReveal(s, seat) && !s.opts.trumpRevealOptional ? 'You must call for trump first' : 'You cannot play that card' };
-        const hands = s.hands.slice();
-        hands[seat] = hands[seat].filter(c => c !== a.card);
-        const trick = [...s.trick, { seat, card: a.card }];
-        const size = s.single !== null ? 3 : 4;
-        if (trick.length === size) return { state: { ...s, hands, trick, phase: 'trickDone' } };
-        return { state: { ...s, hands, trick, turn: nextPlayer(s, seat) } };
-      }
-    }
-    return { error: 'Unknown action' };
+    return withSpeech(apply29(s, seat, a), s, seat, speechFor(s, a));
   },
 
   pending(s) {
@@ -473,6 +418,8 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
       },
       scoreboard,
       trump: trumpInfo(s, seat, knownTrump),
+      splash: splashFor(s, seat, nm),
+      speech: s.said ?? null,
       roundSummary: s.roundSummary ? [...s.roundSummary, ...s.log].map(fix) : null,
       over: s.phase === 'over',
       result,
@@ -493,3 +440,99 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
 };
 
 export { rankOf };
+
+function apply29(s: TwentyNineState, seat: number, a: Action): { state: TwentyNineState } | { error: string } {
+  switch (a.type) {
+    case 'bid':
+    case 'passBid': {
+      if (s.phase !== 'bid' || s.turn !== seat) return { error: 'Not your turn to bid' };
+      const bids = s.bids.slice();
+      let { highBid, bidder } = s;
+      if (a.type === 'bid') {
+        const n = Number(a.n);
+        if (!Number.isInteger(n) || n < Math.max(s.opts.minBid, highBid + 1) || n > 28) return { error: 'Invalid bid' };
+        bids[seat] = n;
+        highBid = n;
+        bidder = seat;
+      } else bids[seat] = 'pass';
+      const passed = bids.filter(b => b === 'pass').length;
+      if (passed === 4) return { state: deal({ ...s, dealer: NEXT(s.dealer) }) }; // everyone passed: redeal
+      if (passed === 3 && highBid > 0) return { state: { ...s, bids, highBid, bidder, phase: 'trump', turn: bidder } };
+      let t = NEXT(seat);
+      while (bids[t] === 'pass') t = NEXT(t);
+      return { state: { ...s, bids, highBid, bidder, turn: t } };
+    }
+    case 'trump': {
+      if (s.phase !== 'trump' || seat !== s.bidder) return { error: 'Not your choice' };
+      const c = a.choice as string;
+      const o = s.opts;
+      const valid = (SUITS as string[]).includes(c) || (c === 'seventh' && o.allowSeventh) || (c === 'nt' && o.allowNoTrump) || (c === 'reverse' && o.allowReverse);
+      if (!valid) return { error: 'Invalid contract' };
+      let next: TwentyNineState = { ...s, target: s.highBid, mult: 1 };
+      // Seventh card: the trump is the suit of the bidder's 7th card, known once the rest are dealt.
+      if (c === 'nt' || c === 'reverse' || c === 'seventh') next = { ...next, kind: c, trump: null };
+      else next = { ...next, kind: 'suit', trump: c as Suit };
+      return { state: afterTrumpChosen(next) };
+    }
+    case 'double':
+    case 'noDouble': {
+      if (s.phase !== 'double' || s.turn !== seat) return { error: 'Not your turn' };
+      if (s.doubleStage === 'double') {
+        if (a.type === 'double') return { state: { ...s, mult: 2, doubledBy: seat, doubleStage: 'redouble', doubleQueue: [s.bidder], turn: s.bidder } };
+        const q = s.doubleQueue.slice(1);
+        return { state: q.length ? { ...s, doubleQueue: q, turn: q[0] } : afterDouble(s) };
+      }
+      return { state: afterDouble({ ...s, mult: a.type === 'double' ? 4 : 2 }) };
+    }
+    case 'single': {
+      if (s.phase !== 'single' || s.singleAnswers[seat] !== null) return { error: 'Already answered' };
+      const ans = s.singleAnswers.slice();
+      ans[seat] = !!a.yes;
+      if (ans.some(x => x === null)) return { state: { ...s, singleAnswers: ans } };
+      let single: number | null = null;
+      for (let i = 1; i <= 4; i++) {
+        const p = NEXT(s.dealer, i);
+        if (ans[p]) { single = p; break; }
+      }
+      return { state: startPlay({ ...s, singleAnswers: ans, single, mult: single !== null ? 1 : s.mult }) };
+    }
+    case 'reveal': {
+      if (!canReveal(s, seat)) return { error: 'You cannot call for trump now' };
+      return { state: { ...s, revealed: true, revealedBy: seat, mustTrump: seat, log: [...s.log, `#${seat} called for trump`] } };
+    }
+    case 'pair': {
+      if (!canPair(s, seat)) return { error: 'You cannot declare a pair now' };
+      const target = team(seat) === team(s.bidder) ? Math.max(16, s.target - 4) : Math.min(28, s.target + 4);
+      return { state: { ...s, pairBy: seat, target, log: [...s.log, `#${seat} declared a pair`] } };
+    }
+    case 'play': {
+      if (s.phase !== 'play' || s.turn !== seat) return { error: 'Not your turn' };
+      if (!legalCards(s, seat).includes(a.card)) return { error: canReveal(s, seat) && !s.opts.trumpRevealOptional ? 'You must call for trump first' : 'You cannot play that card' };
+      const hands = s.hands.slice();
+      hands[seat] = hands[seat].filter(c => c !== a.card);
+      const trick = [...s.trick, { seat, card: a.card }];
+      const size = s.single !== null ? 3 : 4;
+      if (trick.length === size) return { state: { ...s, hands, trick, phase: 'trickDone' } };
+      return { state: { ...s, hands, trick, turn: nextPlayer(s, seat) } };
+    }
+  }
+  return { error: 'Unknown action' };
+}
+
+/** What a seat says out loud for an action (shown as a speech bubble). The trump choice stays secret. */
+function speechFor(s: TwentyNineState, a: Action): string | null {
+  switch (a.type) {
+    case 'bid':
+      return String(a.n);
+    case 'passBid':
+      return 'Pass';
+    case 'double':
+      return s.doubleStage === 'redouble' ? 'Redouble!' : 'Double!';
+    case 'noDouble':
+      return s.doubleStage === 'redouble' ? 'No redouble' : 'No double';
+    case 'single':
+      return a.yes ? 'Single hand!' : null;
+    default:
+      return null;
+  }
+}

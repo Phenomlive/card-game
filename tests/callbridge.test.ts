@@ -31,6 +31,21 @@ describe('call bridge play', () => {
   });
 });
 
+describe('call bridge speech', () => {
+  it('each call is said out loud, numbered so repeats still show', () => {
+    let s = E.init(o, 3);
+    const first = s.turn;
+    const r1 = E.apply(s, first, { type: 'call', n: 3 });
+    if (!('state' in r1)) throw new Error(r1.error);
+    expect(E.viewFor(r1.state, 0, ['A', 'B', 'C', 'D']).speech).toEqual({ seat: first, text: 'Call 3', n: 1 });
+    s = r1.state;
+    const r2 = E.apply(s, s.turn, { type: 'call', n: 3 });
+    if (!('state' in r2)) throw new Error(r2.error);
+    expect(E.viewFor(r2.state, 0, ['A', 'B', 'C', 'D']).speech!.n).toBe(2);
+    expect('error' in E.apply(s, (s.turn + 1) % 4, { type: 'call', n: 3 })).toBe(true);
+  });
+});
+
 describe('call bridge void announcement', () => {
   it('announces suits a player was dealt none of, to everyone', () => {
     // find a deal where some seat is void in a suit
@@ -42,12 +57,10 @@ describe('call bridge void announcement', () => {
       expect(s.hands[seat].some(c => c[0] === suit)).toBe(false);
       const other = (seat + 1) % 4;
       const v = E.viewFor(s, other, ['A', 'B', 'C', 'D']);
-      expect(v.seatInfo[seat]).toMatch(/off$/);
-      expect(v.badges.some(b => b.includes('off'))).toBe(true);
+      expect(v.offSuits![seat]).toEqual(s.voids[seat]);
       // turned off: nothing is revealed
       const quiet = E.viewFor({ ...s, opts: { ...o, announceVoids: false } }, other, ['A', 'B', 'C', 'D']);
-      expect(quiet.seatInfo[seat]).not.toMatch(/off/);
-      expect(quiet.badges.some(b => b.includes('off'))).toBe(false);
+      expect(quiet.offSuits!.every(x => x.length === 0)).toBe(true);
       return;
     }
     throw new Error('no void found in 500 deals');
