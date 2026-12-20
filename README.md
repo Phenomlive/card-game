@@ -7,10 +7,10 @@ A browser card game you can play against bots or with friends online. Deployed o
 | Game | Highlights |
 |---|---|
 | **Call Bridge** | Spades are always trump. Configurable scoring: minimum call, +0.1 for each extra trick, an **overtrick penalty** (taking call + N or more tricks counts as a failure), an instant win for making a call of 8 or more, a fixed number of hands or a target score, must-trump and must-beat rules, and a redeal for weak hands. |
-| **29** | Bidding from 16 to 28 and hidden trump, with **optional trump calling when void** (a setting). Contracts can also be **No Trump** (the highest card of the led suit wins) or **Reverse** (no trump, order flipped to 7 > 8 > Q > K > 10 > A > 9 > J, same card points). Also includes seventh-card trump, Pair/Marriage (±4), Double/Redouble, and Single Hand. |
-| **Hearts** | Standard rules: passing left, right, across, then hold; the 2♣ leads; hearts must be broken; Q♠ is worth 13; shooting the moon. The J♦ counting −10 is optional. |
+| **29** | Bidding from 16 to 28 and hidden trump, with **optional trump calling when void** (a setting). Contracts can also be **No Trump** (the highest card of the led suit wins) or **Reverse** (no trump, order flipped to 7 > 8 > Q > K > 10 > A > 9 > J, same card points). Also includes seventh-card trump, Pair/Marriage (±4), Double/Redouble (decided on the first 4 cards, before the rest are dealt), and Single Hand. |
+| **Hearts** | Standard rules: passing left, right, across, then hold; the 2♣ leads; hearts must be broken; Q♠ is worth 13; shooting the moon. Optional: the Q♠ can't be discarded until hearts are broken (on by default), and the J♦ counts −10. Your hand is sorted with hearts at the right end. |
 
-Every game's options can be changed in the lobby before the game starts.
+Every game's options can be changed in the lobby before the game starts. Scores are always visible above the table, with each side's progress in the current hand. The game has sound effects (synthesised in the browser); the 🔊 button turns them off.
 
 ## Running locally
 
