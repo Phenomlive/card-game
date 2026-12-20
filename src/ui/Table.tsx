@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Card } from '../core/cards';
+import { Card, SUIT_SYMBOL, isRed, suitOf } from '../core/cards';
 import { Play } from '../core/trick';
 import { GAME_LIST } from '../games';
 import { useApp } from '../store';
@@ -7,8 +7,9 @@ import { CardView } from './CardView';
 import { Rules } from './Rules';
 import { Modal } from './Modal';
 import { useCountdown } from './useCountdown';
+import { SuitText } from './SuitText';
 import { useMuted, useSounds } from './useSounds';
-import { Scoreboard } from '../core/types';
+import { Scoreboard, TrumpInfo } from '../core/types';
 
 const POS = ['bottom', 'left', 'top', 'right'] as const;
 
@@ -34,6 +35,8 @@ export function Table() {
   const select = view.prompt?.select;
   const isHost = lobby?.owner === mySeat;
   const teams = GAME_LIST.find(g => g.id === view.game)!.teams;
+  const trumpSuit = view.trump?.suit ?? null;
+  const isTrump = (c: Card) => trumpSuit !== null && suitOf(c) === trumpSuit;
 
   const onCard = (c: Card) => {
     if (select) {
@@ -65,7 +68,7 @@ export function Table() {
           <b>{names[seat]}</b>
           {seat === me && ' (you)'}
         </div>
-        <div className="seat-info">{out ? 'Sitting out' : view.seatInfo[seat]}</div>
+        <div className="seat-info">{out ? 'Sitting out' : <SuitText text={view.seatInfo[seat]} />}</div>
         {clockFor(seat)}
         {seat !== me && !out && (
           <div className="opp-hand">
@@ -80,7 +83,7 @@ export function Table() {
 
   const trickCard = (p: Play) => (
     <div key={p.seat} className={`trick-card from-${POS[rel(p.seat)]}`}>
-      <CardView card={p.card} highlight={view.trickWinner === p.seat} />
+      <CardView card={p.card} highlight={view.trickWinner === p.seat} trump={isTrump(p.card)} />
     </div>
   );
 
@@ -90,7 +93,7 @@ export function Table() {
         <div className="badges">
           {view.badges.map((b, i) => (
             <span key={i} className="badge">
-              {b}
+              <SuitText text={b} />
             </span>
           ))}
         </div>
@@ -114,10 +117,11 @@ export function Table() {
       {view.scoreboard && <ScoreStrip board={view.scoreboard} me={me} teams={teams} onOpen={() => setShowScores(true)} />}
 
       <div className="felt">
+        {view.trump && <TrumpEmblem t={view.trump} />}
         {[0, 1, 2, 3].map(seatBox)}
         <div className="trick">{view.trick.map(trickCard)}</div>
         <div className={'status' + (myTurn || onClock(me) ? ' mine' : '') + (onClock(me) && msLeft! <= 5000 ? ' hurry' : '')}>
-          {view.status}
+          <SuitText text={view.status} />
           {onClock(me) && ` · ${Math.ceil(msLeft! / 1000)}s`}
         </div>
       </div>
@@ -125,11 +129,13 @@ export function Table() {
       <div className="bottom">
         {view.prompt && (
           <div className="prompt">
-            <div className="prompt-title">{view.prompt.title}</div>
+            <div className="prompt-title">
+              <SuitText text={view.prompt.title} />
+            </div>
             <div className="prompt-buttons">
               {view.prompt.buttons.map((b, i) => (
                 <button key={i} className={b.primary ? 'primary' : ''} onClick={() => room.act(b.action)}>
-                  {b.label}
+                  <SuitText text={b.label} />
                 </button>
               ))}
               {select && (
@@ -154,6 +160,7 @@ export function Table() {
                 playable={playable}
                 dim={!select && myTurn && view.legal.length > 0 && !playable}
                 selected={selected.includes(c)}
+                trump={isTrump(c)}
                 onClick={() => onCard(c)}
               />
             );
@@ -168,7 +175,9 @@ export function Table() {
             {view.result && <p className="result">{view.result}</p>}
             <ul>
               {view.roundSummary.map((l, i) => (
-                <li key={i}>{l}</li>
+                <li key={i}>
+                  <SuitText text={l} />
+                </li>
               ))}
             </ul>
             <ScoreTable score={view.score} />
@@ -211,6 +220,20 @@ export function Table() {
   );
 }
 
+/** Big, always-visible trump indicator in the corner of the table. */
+function TrumpEmblem({ t }: { t: TrumpInfo }) {
+  const symbol = t.suit ? SUIT_SYMBOL[t.suit] : t.title === 'Hidden' ? '?' : '–';
+  const red = t.suit ? isRed(t.suit + '2') : false;
+  return (
+    <div className={'trump-emblem' + (t.suit ? '' : ' no-suit')} title={[t.title, t.note].filter(Boolean).join(' · ')}>
+      <div className="te-label">Trump</div>
+      <div className={'te-suit' + (red ? ' red' : '')}>{symbol}</div>
+      <div className="te-title">{t.title}</div>
+      {t.note && <div className="te-note">{t.note}</div>}
+    </div>
+  );
+}
+
 function SpeakerIcon({ muted }: { muted: boolean }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -244,7 +267,9 @@ function ScoreStrip({ board, me, teams, onOpen }: { board: Scoreboard; me: numbe
             <span className="ss-total">{l.total}</span>
           </div>
           {l.members && <div className="ss-members">{l.members}</div>}
-          {l.detail && <div className="ss-detail">{l.detail}</div>}
+          {l.detail && <div className="ss-detail">
+              <SuitText text={l.detail} />
+            </div>}
           {l.bar && (
             <div className={'ss-bar ' + l.bar.tone}>
               <div style={{ width: (l.bar.max ? Math.min(100, (l.bar.value / l.bar.max) * 100) : 0) + '%' }} />

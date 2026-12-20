@@ -2,7 +2,11 @@ import { useState } from 'react';
 import { OptionField } from '../core/types';
 import { ENGINES, GAME_LIST } from '../games';
 import { useApp } from '../store';
+import { GameTile } from './Home';
 import { Rules } from './Rules';
+import { SuitText } from './SuitText';
+
+const TIMER_CHOICES = [0, 15, 20, 30, 45, 60, 90];
 
 export function Lobby() {
   const { room, lobby, mySeat, leave } = useApp();
@@ -11,15 +15,18 @@ export function Lobby() {
   if (!room) return null;
   if (!lobby)
     return (
-      <div className="home">
-        <h2>Connecting…</h2>
-        <button onClick={leave}>Cancel</button>
+      <div className="landing">
+        <section className="panel center">
+          <h2>Connecting…</h2>
+          <button onClick={leave}>Cancel</button>
+        </section>
       </div>
     );
   const isHost = lobby.owner === mySeat;
   const engine = ENGINES[lobby.gameId];
   const meta = GAME_LIST.find(g => g.id === lobby.gameId)!;
   const link = lobby.code ? `${location.origin}${location.pathname}?room=${lobby.code}` : '';
+  const opts = lobby.options;
 
   const copy = () => {
     navigator.clipboard?.writeText(link).then(() => {
@@ -28,23 +35,41 @@ export function Lobby() {
     });
   };
 
+  // Options grouped into sections, hiding those that don't apply (e.g. "number of hands" when playing to a score).
+  const visible = engine.optionFields.filter(f => !f.showIf || opts[f.showIf.key] === f.showIf.is);
+  const groups: { name: string; fields: OptionField[] }[] = [];
+  for (const f of visible) {
+    const name = f.group ?? 'Rules';
+    let g = groups.find(x => x.name === name);
+    if (!g) groups.push((g = { name, fields: [] }));
+    g.fields.push(f);
+  }
+  const changed = engine.optionFields.some(f => opts[f.key] !== engine.defaultOptions[f.key]);
+  const set = (key: string, v: any) => room.setOptions?.({ [key]: v });
+
   return (
-    <div className="home lobby">
-      <div className="row spread">
-        <h1>{room.role === 'local' ? 'Play vs bots' : 'Game room'}</h1>
+    <div className="landing lobby">
+      <div className="lobby-head">
+        <div>
+          <div className="eyebrow">{room.role === 'local' ? 'Play vs bots' : 'Online room'}</div>
+          <h1>{meta.name}</h1>
+        </div>
         <button onClick={leave}>Leave</button>
       </div>
 
       {lobby.online && (
-        <section className="panel">
+        <section className="panel invite-panel">
           {lobby.code ? (
             <>
-              <h2>
-                Room code: <span className="room-code">{lobby.code}</span>
-              </h2>
-              <div className="row">
-                <input readOnly value={link} onFocus={e => e.target.select()} />
-                <button onClick={copy}>{copied ? 'Copied!' : 'Copy invite link'}</button>
+              <div className="code-big">
+                <span className="hint">Room code</span>
+                <span className="room-code">{lobby.code}</span>
+              </div>
+              <div className="invite-link">
+                <input readOnly value={link} onFocus={e => e.target.select()} aria-label="Invite link" />
+                <button className="primary" onClick={copy}>
+                  {copied ? 'Copied!' : 'Copy invite link'}
+                </button>
               </div>
               <p className="hint">Send the link to friends. Empty seats are filled with bots when the game starts.</p>
             </>
@@ -55,30 +80,28 @@ export function Lobby() {
       )}
 
       <section className="panel">
-        <h2>Game</h2>
+        <div className="section-head">
+          <h2>Game</h2>
+          <button className="link" onClick={() => setShowRules(true)}>
+            How to play {meta.name}
+          </button>
+        </div>
         {isHost ? (
-          <div className="row wrap">
+          <div className="game-grid compact">
             {GAME_LIST.map(g => (
-              <button key={g.id} className={g.id === lobby.gameId ? 'primary' : ''} onClick={() => room.setGame?.(g.id)}>
-                {g.name}
-              </button>
+              <GameTile key={g.id} g={g} compact active={g.id === lobby.gameId} onPick={() => room.setGame?.(g.id)} />
             ))}
-            <button className="link" onClick={() => setShowRules(true)}>
-              Rules
-            </button>
           </div>
         ) : (
-          <p>
-            <b>{meta.name}</b> — {meta.blurb}{' '}
-            <button className="link" onClick={() => setShowRules(true)}>
-              Rules
-            </button>
-          </p>
+          <p className="game-blurb">{meta.blurb}</p>
         )}
       </section>
 
       <section className="panel">
-        <h2>Seats {meta.teams && <span className="hint">(across = partners: seats 1 & 3 are Team A, 2 & 4 are Team B)</span>}</h2>
+        <div className="section-head">
+          <h2>Seats</h2>
+          {meta.teams && <span className="hint">Partners sit across: seats 1 & 3 are Team A, 2 & 4 are Team B</span>}
+        </div>
         <div className="seats">
           {lobby.seats.map((s, i) => (
             <div key={i} className={'seat-row' + (i === mySeat ? ' me' : '')}>
@@ -87,6 +110,7 @@ export function Lobby() {
               <span className="seat-name">
                 {s.kind === 'open' ? <i>Open seat</i> : s.name}
                 {i === mySeat && ' (you)'}
+                {i === lobby.owner && lobby.online && <span className="host-tag">host</span>}
                 {s.kind === 'human' && s.connected === false && ' — disconnected'}
               </span>
               <span className="seat-actions">
@@ -116,50 +140,91 @@ export function Lobby() {
       </section>
 
       <section className="panel">
-        <h2>Options</h2>
-        <div className="options">
-          <label className="opt" title="If a player doesn't act in time, a bot moves for them">
-            <span>Turn timer</span>
-            <select value={lobby.turnSeconds} disabled={!isHost} onChange={e => room.setTurnSeconds?.(Number(e.target.value))}>
-              {[0, 15, 20, 30, 45, 60, 90].map(s => (
-                <option key={s} value={s}>
-                  {s ? `${s} seconds` : 'Off'}
-                </option>
+        <div className="section-head">
+          <h2>Rules</h2>
+          {isHost && changed && (
+            <button className="link" onClick={() => room.setOptions?.({ ...engine.defaultOptions })}>
+              Reset to standard rules
+            </button>
+          )}
+          {!isHost && <span className="hint">Set by the host</span>}
+        </div>
+
+        <div className="opt-groups">
+          <div className="opt-group">
+            <h3>Table</h3>
+            <div className="opt-row">
+              <div className="opt-text">
+                <span className="opt-label">Turn timer</span>
+                <small>If a player doesn’t act in time, a bot makes the move for them.</small>
+              </div>
+            </div>
+            <div className="segmented" role="radiogroup" aria-label="Turn timer">
+              {TIMER_CHOICES.map(sec => (
+                <button
+                  key={sec}
+                  role="radio"
+                  aria-checked={lobby.turnSeconds === sec}
+                  className={lobby.turnSeconds === sec ? 'on' : ''}
+                  disabled={!isHost}
+                  onClick={() => room.setTurnSeconds?.(sec)}
+                >
+                  {sec ? `${sec}s` : 'Off'}
+                </button>
               ))}
-            </select>
-            <small>When time runs out, a bot makes the move for that player.</small>
-          </label>
-          {engine.optionFields.map(f => (
-            <OptionInput key={f.key} field={f} value={lobby.options[f.key]} disabled={!isHost} onChange={v => room.setOptions?.({ [f.key]: v })} />
+            </div>
+          </div>
+
+          {groups.map(g => (
+            <div key={g.name} className="opt-group">
+              <h3>{g.name}</h3>
+              {g.fields.map(f => (
+                <OptionRow key={f.key} field={f} value={opts[f.key]} isDefault={opts[f.key] === engine.defaultOptions[f.key]} disabled={!isHost} onChange={v => set(f.key, v)} />
+              ))}
+            </div>
           ))}
         </div>
       </section>
 
-      {isHost ? (
-        <button className="primary big start" disabled={lobby.online && !lobby.code} onClick={() => room.start?.()}>
-          Start game
-        </button>
-      ) : (
-        <p className="hint center">Waiting for {lobby.owner >= 0 ? lobby.seats[lobby.owner].name : 'the host'} to start…</p>
-      )}
+      <div className="start-bar">
+        {isHost ? (
+          <button className="primary big start" disabled={lobby.online && !lobby.code} onClick={() => room.start?.()}>
+            Deal the cards
+          </button>
+        ) : (
+          <p className="hint center">Waiting for {lobby.owner >= 0 ? lobby.seats[lobby.owner].name : 'the host'} to start…</p>
+        )}
+      </div>
       {showRules && <Rules game={lobby.gameId} onClose={() => setShowRules(false)} />}
     </div>
   );
 }
 
-function OptionInput({ field, value, disabled, onChange }: { field: OptionField; value: any; disabled: boolean; onChange: (v: any) => void }) {
+function OptionRow({ field, value, isDefault, disabled, onChange }: { field: OptionField; value: any; isDefault: boolean; disabled: boolean; onChange: (v: any) => void }) {
+  const text = (
+    <div className="opt-text">
+      <span className="opt-label">
+        <SuitText text={field.label} />
+        {!isDefault && <span className="changed" title="Changed from the standard rules" />}
+      </span>
+      {field.help && (
+        <small>
+          <SuitText text={field.help} />
+        </small>
+      )}
+    </div>
+  );
   if (field.type === 'bool')
     return (
-      <label className="opt bool" title={field.help}>
-        <input type="checkbox" checked={!!value} disabled={disabled} onChange={e => onChange(e.target.checked)} />
-        <span>{field.label}</span>
-        {field.help && <small>{field.help}</small>}
+      <label className={'opt-row clickable' + (disabled ? ' disabled' : '')}>
+        {text}
+        <input type="checkbox" className="switch" role="switch" checked={!!value} disabled={disabled} onChange={e => onChange(e.target.checked)} />
       </label>
     );
   if (field.type === 'select')
     return (
-      <label className="opt" title={field.help}>
-        <span>{field.label}</span>
+      <div className="opt-row">
+        {text}
         <select value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>
           {field.choices!.map(c => (
             <option key={c.value} value={c.value}>
@@ -167,24 +232,34 @@ function OptionInput({ field, value, disabled, onChange }: { field: OptionField;
             </option>
           ))}
         </select>
-      </label>
+      </div>
     );
+  const step = field.step ?? 1;
+  const clamp = (n: number) => Math.max(field.min ?? -Infinity, Math.min(field.max ?? Infinity, n));
   return (
-    <label className="opt" title={field.help}>
-      <span>{field.label}</span>
-      <input
-        type="number"
-        value={value}
-        min={field.min}
-        max={field.max}
-        step={field.step ?? 1}
-        disabled={disabled}
-        onChange={e => {
-          const n = Number(e.target.value);
-          if (!Number.isNaN(n)) onChange(Math.max(field.min ?? -Infinity, Math.min(field.max ?? Infinity, n)));
-        }}
-      />
-      {field.help && <small>{field.help}</small>}
-    </label>
+    <div className="opt-row">
+      {text}
+      <div className="stepper">
+        <button aria-label={`Less ${field.label}`} disabled={disabled || value <= (field.min ?? -Infinity)} onClick={() => onChange(clamp(value - step))}>
+          −
+        </button>
+        <input
+          type="number"
+          value={value}
+          min={field.min}
+          max={field.max}
+          step={step}
+          disabled={disabled}
+          aria-label={field.label}
+          onChange={e => {
+            const n = Number(e.target.value);
+            if (!Number.isNaN(n)) onChange(clamp(n));
+          }}
+        />
+        <button aria-label={`More ${field.label}`} disabled={disabled || value >= (field.max ?? Infinity)} onClick={() => onChange(clamp(value + step))}>
+          +
+        </button>
+      </div>
+    </div>
   );
 }

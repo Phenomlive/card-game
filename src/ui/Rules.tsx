@@ -1,5 +1,6 @@
 import { GameId } from '../core/types';
 import { Modal } from './Modal';
+import { SuitText } from './SuitText';
 
 const RULES: Record<GameId, { title: string; body: string[] }> = {
   callbridge: {
@@ -54,7 +55,9 @@ export function Rules({ game, onClose }: { game: GameId; onClose: () => void }) 
     <Modal title={`Rules — ${r.title}`} onClose={onClose}>
       <ul className="rules">
         {r.body.map((l, i) => (
-          <li key={i}>{l}</li>
+          <li key={i}>
+            <SuitText text={l} />
+          </li>
         ))}
       </ul>
     </Modal>
