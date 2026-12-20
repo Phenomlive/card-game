@@ -65,7 +65,26 @@ describe('29 contracts', () => {
     s = (E.apply(s, 0, { type: 'passBid' }) as any).state;
     expect(s.phase).toBe('trump');
     s = (E.apply(s, 1, { type: 'trump', choice: 'seventh' }) as any).state;
+    expect(s.phase).toBe('double');
+    expect(s.trump).toBeNull();
+    s = (E.apply(s, 2, { type: 'noDouble' }) as any).state;
+    s = (E.apply(s, 0, { type: 'noDouble' }) as any).state;
+    expect(s.hands[1]).toHaveLength(8);
     expect(s.trump).toBe(s.hands[1][6][0]);
+  });
+  it('doubling is decided on 4 cards; the other 4 are dealt afterwards', () => {
+    let s = E.init(o, 5);
+    s = (E.apply(s, 1, { type: 'bid', n: 18 }) as any).state;
+    for (const p of [2, 3, 0]) s = (E.apply(s, p, { type: 'passBid' }) as any).state;
+    s = (E.apply(s, 1, { type: 'trump', choice: 'H' }) as any).state;
+    expect(s.phase).toBe('double');
+    expect(s.hands.every((h: string[]) => h.length === 4)).toBe(true);
+    expect(E.viewFor(s, 2, ['a', 'b', 'c', 'd']).hand).toHaveLength(4);
+    s = (E.apply(s, 2, { type: 'double' }) as any).state;
+    expect(s.hands[1]).toHaveLength(4);
+    s = (E.apply(s, 1, { type: 'noDouble' }) as any).state;
+    expect(s.mult).toBe(2);
+    expect(s.hands.every((h: string[]) => h.length === 8)).toBe(true);
   });
   it('doubling multiplies the result', () => {
     let s = playState({ phase: 'trickDone', tricksPlayed: 7, mult: 2, target: 20, points: [10, 0], hands: [[], [], [], []],

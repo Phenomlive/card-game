@@ -1,6 +1,6 @@
 import { Card, SUITS, SUIT_NAME, SUIT_SYMBOL, Suit, cardLabel, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
 import { Play, trickWinner } from '../../core/trick';
-import { Action, BaseView, GameEngine, NEXT, Prompt, PromptButton, teamName } from '../../core/types';
+import { Action, BaseView, GameEngine, NEXT, Prompt, PromptButton, ScoreLine, Scoreboard, teamName } from '../../core/types';
 import { ContractKind, RANKS_29, normalStrength, reverseStrength, sumPoints } from './rules';
 import { twentyNineBot } from './bot';
 
@@ -102,7 +102,17 @@ function afterTrumpChosen(s: TwentyNineState): TwentyNineState {
   return afterDouble(s);
 }
 
-function afterDouble(s: TwentyNineState): TwentyNineState {
+/** The remaining 4 cards are dealt only after trump is chosen and doubling is settled. */
+function dealRest(s: TwentyNineState): TwentyNineState {
+  const hands = s.hands.map((h, i) => [...h, ...s.stock[i]]);
+  const next: TwentyNineState = { ...s, hands, stock: [[], [], [], []] };
+  if (s.kind !== 'seventh') return next;
+  const card = hands[s.bidder][6];
+  return { ...next, trump: suitOf(card), trumpCard: card };
+}
+
+function afterDouble(before: TwentyNineState): TwentyNineState {
+  const s = dealRest(before);
   if (s.opts.allowSingleHand) return { ...s, phase: 'single', singleAnswers: [null, null, null, null], turn: -1 };
   return startPlay(s);
 }
@@ -148,6 +158,7 @@ function contractLabel(s: TwentyNineState, viewer: number): string {
   if (!s.kind) return '';
   const known = s.revealed || viewer === s.bidder;
   const base = s.kind === 'seventh' ? 'Seventh-card trump' : 'Trump';
+  if (s.kind === 'seventh' && !s.trump) return `${base}: set by the bidder's 7th card`;
   return known && s.trump ? `${base}: ${SUIT_SYMBOL[s.trump]} ${SUIT_NAME[s.trump]}${s.revealed ? '' : ' (hidden)'}` : `${base}: hidden`;
 }
 
@@ -233,13 +244,10 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
         const o = s.opts;
         const valid = (SUITS as string[]).includes(c) || (c === 'seventh' && o.allowSeventh) || (c === 'nt' && o.allowNoTrump) || (c === 'reverse' && o.allowReverse);
         if (!valid) return { error: 'Invalid contract' };
-        const hands = s.hands.map((h, i) => [...h, ...s.stock[i]]);
-        let next: TwentyNineState = { ...s, hands, stock: [[], [], [], []], target: s.highBid, mult: 1 };
-        if (c === 'nt' || c === 'reverse') next = { ...next, kind: c, trump: null };
-        else if (c === 'seventh') {
-          const card = hands[s.bidder][6];
-          next = { ...next, kind: 'seventh', trump: suitOf(card), trumpCard: card };
-        } else next = { ...next, kind: 'suit', trump: c as Suit };
+        let next: TwentyNineState = { ...s, target: s.highBid, mult: 1 };
+        // Seventh card: the trump is the suit of the bidder's 7th card, known once the rest are dealt.
+        if (c === 'nt' || c === 'reverse' || c === 'seventh') next = { ...next, kind: c, trump: null };
+        else next = { ...next, kind: 'suit', trump: c as Suit };
         return { state: afterTrumpChosen(next) };
       }
       case 'double':
@@ -349,7 +357,9 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
         status = s.turn === seat ? (stage === 'double' ? 'Double?' : 'Redouble?') : `${nm(s.turn)} is deciding to ${stage}…`;
         if (s.turn === seat)
           prompt = {
-            title: stage === 'double' ? `${nm(s.bidder)} bid ${s.highBid}. Double it?` : `${nm(s.doubledBy!)} doubled. Redouble?`,
+            title:
+              (stage === 'double' ? `${nm(s.bidder)} bid ${s.highBid}. Double it?` : `${nm(s.doubledBy!)} doubled. Redouble?`) +
+              ' (decided on your first 4 cards; the other 4 come next)',
             buttons: [
               { label: stage === 'double' ? 'Double' : 'Redouble', action: { type: 'double' }, primary: true },
               { label: 'No', action: { type: 'noDouble' } },
@@ -397,7 +407,6 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
       if (cl) badges.push(cl);
       if (s.single !== null) badges.push(`Single hand: ${nm(s.single)}`);
     }
-    badges.push(`${teamName(0)}: ${s.points[0]} · ${teamName(1)}: ${s.points[1]} card pts`);
 
     const seatInfo = [0, 1, 2, 3].map(i => {
       const parts = [teamName(team(i))];
@@ -407,6 +416,37 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
       if (i === s.dealer) parts.push('Dealer');
       return parts.filter(Boolean).join(' · ');
     });
+
+    // Scoreboard: game points, and this hand's card points against what each side needs.
+    const contractSet = s.bidder >= 0 && s.phase !== 'bid' && s.phase !== 'trump';
+    const signed = (v: number) => (v > 0 ? `+${v}` : String(v));
+    const scoreboard: Scoreboard = {
+      title: `Game to ±${o.targetPoints}`,
+      lines: [0, 1].map((t): ScoreLine => {
+        const line: ScoreLine = {
+          label: teamName(t),
+          members: `${nm(t)} & ${nm(t + 2)}`,
+          seats: [t, t + 2],
+          total: signed(s.scores[t]),
+          leading: s.scores[t] > s.scores[1 - t],
+        };
+        if (!contractSet) return line;
+        if (s.single !== null) {
+          const mine = team(s.single) === t;
+          const won = s.tricksWon[s.single];
+          line.detail = mine ? `Single hand: ${won} of 8 tricks` : 'Stop the single hand: win any trick';
+          if (mine) line.bar = { value: won, max: 8, tone: 'good' };
+          return line;
+        }
+        const pts = s.points[t];
+        // The bidders need the target; the other side beats the bid with 29 − target.
+        const need = team(s.bidder) === t ? s.target : 29 - s.target;
+        const done = pts >= need;
+        line.detail = team(s.bidder) === t ? `${pts} of ${need} card points to make the bid` : `${pts} of ${need} card points to beat the bid`;
+        line.bar = { value: Math.min(pts, need), max: need, tone: done ? 'good' : 'neutral' };
+        return line;
+      }),
+    };
 
     let result: string | null = null;
     if (s.phase === 'over' && s.winnerTeam !== null) {
@@ -434,6 +474,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
         headers: ['Hand', `${teamName(0)} (${nm(0)} & ${nm(2)})`, `${teamName(1)} (${nm(1)} & ${nm(3)})`],
         rows: [...s.history.map(h => [fix(h.label), h.delta[0] || '', h.delta[1] || '']), ['Total', s.scores[0], s.scores[1]]],
       },
+      scoreboard,
       roundSummary: s.roundSummary ? [...s.roundSummary, ...s.log].map(fix) : null,
       over: s.phase === 'over',
       result,

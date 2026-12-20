@@ -47,7 +47,8 @@ export function twentyNineBot(v: TwentyNineView, rand: () => number): Action {
     case 'double': {
       const pts = sumPoints(v.hand);
       const isBidderSide = v.bidder !== null && v.bidder % 2 === v.seat % 2;
-      return (isBidderSide ? pts >= 10 : pts >= 10 && v.highBid >= 19) ? { type: 'double' } : { type: 'noDouble' };
+      // Decided on 4 cards (out of 28 points in the deck), so the bar is lower than for a full hand.
+      return (isBidderSide ? pts >= 7 : pts >= 6 && v.highBid >= 19) ? { type: 'double' } : { type: 'noDouble' };
     }
     case 'single':
       return { type: 'single', yes: false };
