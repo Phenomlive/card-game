@@ -1,12 +1,14 @@
-import { Card, FULL_RANKS, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf, cardLabel } from '../../core/cards';
+import { Card, Suit, FULL_RANKS, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf, cardLabel } from '../../core/cards';
 import { Play, trickWinner } from '../../core/trick';
-import { Action, BaseView, GameEngine, NEXT, Prompt } from '../../core/types';
+import { Action, BaseView, GameEngine, NEXT, Prompt, Scoreboard } from '../../core/types';
 import { heartsBot } from './bot';
 
 export interface HeartsOptions {
   targetScore: number;
   jackOfDiamonds: boolean;
   passing: boolean;
+  /** Q♠ can't be thrown on another suit until hearts are broken. */
+  queenAfterBroken: boolean;
 }
 
 export type PassDir = 'left' | 'right' | 'across' | 'none';
@@ -39,6 +41,8 @@ export interface HeartsView extends BaseView {
 }
 
 const strength = (c: Card) => rankOf(c);
+/** Hearts sit at the right end of the hand, with colours alternating: ♠ ♦ ♣ ♥. */
+const HAND_ORDER: Suit[] = ['S', 'D', 'C', 'H'];
 const isPointCard = (c: Card, o: HeartsOptions) => suitOf(c) === 'H' || c === 'S12';
 
 export function passDir(round: number, opts: HeartsOptions): PassDir {
@@ -100,6 +104,10 @@ export function legalCards(s: HeartsState, seat: number): Card[] {
     const safe = hand.filter(c => !isPointCard(c, s.opts));
     if (safe.length) return safe;
   }
+  if (s.opts.queenAfterBroken && !s.heartsBroken) {
+    const noQueen = hand.filter(c => c !== 'S12');
+    if (noQueen.length) return noQueen;
+  }
   return hand;
 }
 
@@ -123,10 +131,11 @@ function scoreRound(s: HeartsState): HeartsState {
 export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = {
   id: 'hearts',
   name: 'Hearts',
-  defaultOptions: { targetScore: 100, jackOfDiamonds: false, passing: true },
+  defaultOptions: { targetScore: 100, jackOfDiamonds: false, passing: true, queenAfterBroken: true },
   optionFields: [
     { key: 'targetScore', label: 'Game ends at', type: 'number', min: 25, max: 500, step: 25 },
     { key: 'passing', label: 'Pass 3 cards (left, right, across, hold)', type: 'bool' },
+    { key: 'queenAfterBroken', label: 'Q♠ can’t be discarded until hearts are broken', type: 'bool', help: 'When you can’t follow suit, you may only throw the Q♠ once a heart has been played' },
     { key: 'jackOfDiamonds', label: 'Jack of Diamonds counts −10', type: 'bool' },
   ],
 
@@ -215,18 +224,38 @@ export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = 
       result = `${s.scores.map((v, i) => (v === min ? nm(i) : null)).filter(Boolean).join(' & ')} wins with ${min} points!`;
     }
     const fix = (line: string) => line.replace(/#(\d)/g, (_, d) => nm(Number(d)));
+    const low = Math.min(...s.scores);
+    const scoreboard: Scoreboard = {
+      title: `Game to ${s.opts.targetScore} · lowest wins`,
+      lines: [0, 1, 2, 3].map(i => {
+        const hearts = s.taken[i].filter(c => suitOf(c) === 'H').length;
+        const queen = s.taken[i].includes('S12');
+        const parts = [`${hearts} ♥`];
+        if (queen) parts.push('Q♠');
+        if (s.opts.jackOfDiamonds && s.taken[i].includes('D11')) parts.push('J♦ −10');
+        return {
+          label: nm(i),
+          seats: [i],
+          total: String(s.scores[i]),
+          detail: `This hand: ${live[i]} (${parts.join(' · ')})`,
+          bar: { value: Math.max(0, live[i]), max: 26, tone: 'bad' },
+          leading: s.history.length > 0 && s.scores[i] === low,
+        };
+      }),
+    };
     return {
       game: 'hearts',
       seat,
       phase: s.phase,
-      hand: sortHand(s.hands[seat] ?? [], strength),
+      hand: sortHand(s.hands[seat] ?? [], strength, HAND_ORDER),
       legal: legalCards(s, seat),
       handCounts: s.hands.map(h => h.length),
       trick: s.trick,
       trickWinner: s.phase === 'trickDone' ? trickWinner(s.trick, null, strength) : null,
       turn: s.phase === 'play' ? s.turn : null,
       sitOut: null,
-      seatInfo: [0, 1, 2, 3].map(i => `${live[i]} pts this hand · ${s.scores[i]} total`),
+      seatInfo: [0, 1, 2, 3].map(i => `${live[i]} pts this hand`),
+      scoreboard,
       badges: [dir === 'none' ? 'No pass this hand' : `Pass ${dir}`, s.heartsBroken ? 'Hearts broken' : 'Hearts not broken'],
       status,
       prompt,
