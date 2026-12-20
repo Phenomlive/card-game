@@ -140,6 +140,9 @@ export class ServerRoom implements Room {
   backToLobby() {
     this.send({ t: 'toLobby' });
   }
+  rematch() {
+    this.send({ t: 'rematch' });
+  }
   leave() {
     this.send({ t: 'leave' });
     this.closed = true;

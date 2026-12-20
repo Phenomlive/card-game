@@ -35,7 +35,8 @@ export type ClientMsg =
   | { t: 'timer'; sec: number }
   | { t: 'seatKind'; seat: number; kind: 'bot' | 'open' }
   | { t: 'start' }
-  | { t: 'toLobby' };
+  | { t: 'toLobby' }
+  | { t: 'rematch' };
 
 export type HostMsg =
   | { t: 'welcome'; seat: number }
@@ -65,6 +66,8 @@ export interface Room {
   setSeatKind?(seat: number, kind: 'bot' | 'open'): void;
   start?(): void;
   backToLobby?(): void;
+  /** After game over: deal a new game at once, same seats and rules. */
+  rematch?(): void;
 }
 
 export const CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ2-9]{5}$/;

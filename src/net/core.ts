@@ -173,6 +173,8 @@ export class RoomCore {
         return this.start(token);
       case 'toLobby':
         return this.backToLobby(token);
+      case 'rematch':
+        return this.rematch(token);
     }
   }
 
@@ -246,7 +248,10 @@ export class RoomCore {
 
   start(token: string) {
     if (this.lobby.started || !this.isOwner(token)) return;
-    this.lobby.seats = this.lobby.seats.map(s => (s.kind === 'open' ? { kind: 'bot', name: this.freeBotName() } : s));
+    // Fill open seats one at a time, so each bot gets a different name.
+    for (let i = 0; i < this.lobby.seats.length; i++) {
+      if (this.lobby.seats[i].kind === 'open') this.lobby.seats[i] = { kind: 'bot', name: this.freeBotName() };
+    }
     this.lobby.seats = this.lobby.seats.map((s, i, arr) => (s.kind === 'bot' && arr.findIndex(x => x.name === s.name) !== i ? { ...s, name: s.name + ' 2' } : s));
     this.lobby.started = true;
     this.runner = this.makeRunner();
@@ -270,6 +275,16 @@ export class RoomCore {
     if (!this.lobby.online) this.lobby.seats = this.lobby.seats.map(s => (s.kind === 'open' ? { kind: 'bot', name: this.freeBotName() } : s));
     for (const c of this.conns.values()) c.send({ t: 'view', view: null, names: [] });
     this.emitLobby();
+  }
+
+  /** Game over: start a fresh game with the same seats, rules and timer, without the lobby. */
+  rematch(token: string) {
+    const r = this.runner;
+    if (!this.lobby.started || !r || !r.engine.isOver(r.state) || !this.isOwner(token)) return;
+    r.stop();
+    this.runner = this.makeRunner();
+    this.runner.schedule();
+    this.emitViews();
   }
 
   /** After a restore: a socket that survived (server hibernation) belongs to this player again. */

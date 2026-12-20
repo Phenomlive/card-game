@@ -52,6 +52,34 @@ describe('room core (shared by the browser host and the server)', () => {
     core.closeAll('');
   });
 
+  it('rematch: only the owner, only after game over; same seats and rules, fresh game', () => {
+    const core = serverRoom();
+    const a = player('a1');
+    const b = player('b1');
+    core.hello('tokA', 'Asha', a);
+    core.hello('tokB', 'Bilal', b);
+    core.message('tokA', { t: 'options', opts: { rounds: 3 } });
+    core.start('tokA');
+    const first = core.runner!;
+    core.message('tokA', { t: 'rematch' }); // not over yet
+    expect(core.runner).toBe(first);
+
+    first.state = { ...first.state, phase: 'over', winner: 0, winReason: 'wins' };
+    core.message('tokB', { t: 'rematch' }); // not the owner
+    expect(core.runner).toBe(first);
+
+    core.message('tokA', { t: 'rematch' });
+    expect(core.runner).not.toBe(first);
+    expect(core.runner!.state.phase).toBe('call');
+    expect(core.runner!.state.opts.rounds).toBe(3);
+    expect(core.lobby.started).toBe(true);
+    expect(lastView(b).view!.over).toBe(false);
+    const seatNames = lastLobby(b).lobby.seats.map(s => s.name);
+    expect(seatNames.slice(0, 2)).toEqual(['Asha', 'Bilal']);
+    expect(new Set(seatNames).size).toBe(4); // empty seats got different bot names
+    core.closeAll('');
+  });
+
   it('each player is sent only their own hand', () => {
     const core = serverRoom('hearts');
     const a = player('a1');

@@ -113,6 +113,9 @@ export class HostRoom implements Room {
   backToLobby() {
     this.core.backToLobby(this.me);
   }
+  rematch() {
+    this.core.rematch(this.me);
+  }
 
   leave() {
     this.closed = true;
