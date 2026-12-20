@@ -1,5 +1,6 @@
 import { randomSeed } from '../core/cards';
-import { Action, BaseView, GameEngine } from '../core/types';
+import { Action, BaseView, BotLevel, GameEngine } from '../core/types';
+import { botLevelOf } from '../core/bots';
 
 export interface SeatSlot {
   kind: 'human' | 'bot' | 'open';
@@ -32,7 +33,10 @@ export class GameRunner {
     seed = randomSeed(),
   ) {
     this.state = engine.init(options, seed);
+    this.botLevel = botLevelOf(options);
   }
+
+  readonly botLevel: BotLevel;
 
   names(): string[] {
     return this.seats.map(s => s.name + (s.kind === 'human' && !s.connected ? ' (away)' : ''));
@@ -130,7 +134,14 @@ export class GameRunner {
 
   private botMove(seat: number) {
     const view = this.view(seat);
-    let err = this.act(seat, this.engine.botAct(view, Math.random));
+    // The table's bot level applies to bot seats; a bot standing in for an absent or slow human plays normally.
+    const level: BotLevel = this.seats[seat].kind === 'bot' ? this.botLevel : 'normal';
+    let action = this.engine.botAct(view, Math.random, level);
+    // Easy bots often play any legal card instead of the sensible one.
+    if (level === 'easy' && action.type === 'play' && view.legal.length > 1 && Math.random() < 0.45) {
+      action = { type: 'play', card: view.legal[Math.floor(Math.random() * view.legal.length)] };
+    }
+    let err = this.act(seat, action);
     if (err) {
       // Safety net: never let a bot stall the table.
       console.warn('Bot action rejected:', err);

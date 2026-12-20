@@ -1,6 +1,7 @@
 import { Card, Suit, FULL_RANKS, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf, cardLabel } from '../../core/cards';
 import { Play, trickWinner } from '../../core/trick';
-import { Action, BaseView, GameEngine, NEXT, Prompt, Scoreboard } from '../../core/types';
+import { Action, BaseView, BotLevel, GameEngine, NEXT, Prompt, Scoreboard } from '../../core/types';
+import { BOT_LEVEL_FIELD } from '../../core/bots';
 import { heartsBot } from './bot';
 
 export interface HeartsOptions {
@@ -9,6 +10,7 @@ export interface HeartsOptions {
   passing: boolean;
   /** Q♠ can't be thrown on another suit until hearts are broken. */
   queenAfterBroken: boolean;
+  botLevel: BotLevel;
 }
 
 export type PassDir = 'left' | 'right' | 'across' | 'none';
@@ -28,6 +30,8 @@ export interface HeartsState {
   heartsBroken: boolean;
   /** Who played the first heart this hand (optional: rooms saved before this field existed lack it). */
   brokenBy?: number | null;
+  /** Cards from finished tricks this hand (optional: rooms saved before it existed lack it). */
+  played?: Card[];
   firstTrick: boolean;
   scores: number[];
   history: number[][];
@@ -76,6 +80,7 @@ function deal(s: HeartsState): HeartsState {
     tricksWon: [0, 0, 0, 0],
     heartsBroken: false,
     brokenBy: null,
+    played: [],
     firstTrick: true,
     lastTrick: null,
     roundSummary: null,
@@ -134,12 +139,13 @@ function scoreRound(s: HeartsState): HeartsState {
 export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = {
   id: 'hearts',
   name: 'Hearts',
-  defaultOptions: { targetScore: 100, jackOfDiamonds: false, passing: true, queenAfterBroken: true },
+  defaultOptions: { targetScore: 100, jackOfDiamonds: false, passing: true, queenAfterBroken: true, botLevel: 'normal' },
   optionFields: [
     { key: 'targetScore', label: 'Game ends at', type: 'number', min: 25, max: 500, step: 25, group: 'Game', help: 'When someone reaches this, the lowest score wins' },
     { key: 'passing', label: 'Pass 3 cards before each hand', type: 'bool', group: 'Game', help: 'Left, right, across, then hold' },
     { key: 'queenAfterBroken', label: 'Q♠ can’t be discarded until hearts are broken', type: 'bool', group: 'Rules', help: 'When you can’t follow suit, you may only throw the Q♠ once a heart has been played' },
     { key: 'jackOfDiamonds', label: 'Jack of Diamonds counts −10', type: 'bool', group: 'Rules' },
+    BOT_LEVEL_FIELD,
   ],
 
   init(opts, seed) {
@@ -201,7 +207,7 @@ export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = 
       taken[w] = [...taken[w], ...s.trick.map(p => p.card).filter(c => isPointCard(c, s.opts) || c === 'D11')];
       const tricksWon = s.tricksWon.slice();
       tricksWon[w]++;
-      let next: HeartsState = { ...s, taken, tricksWon, lastTrick: s.trick, trick: [], firstTrick: false, turn: w, phase: 'play' };
+      let next: HeartsState = { ...s, taken, tricksWon, lastTrick: s.trick, played: [...(s.played ?? []), ...s.trick.map(p => p.card)], trick: [], firstTrick: false, turn: w, phase: 'play' };
       if (next.hands.every(h => h.length === 0)) next = scoreRound(next);
       return { state: next, delay: 1200 };
     }
@@ -276,6 +282,7 @@ export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = 
       heartsBroken: s.heartsBroken,
       received: s.phase === 'play' && s.tricksWon.every(t => t === 0) ? s.received[seat] ?? [] : [],
       livePoints: live,
+      played: [...(s.played ?? []), ...s.trick.map(p => p.card)],
       splash:
         s.heartsBroken && s.brokenBy != null
           ? {

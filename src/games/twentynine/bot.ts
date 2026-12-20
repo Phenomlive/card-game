@@ -1,7 +1,8 @@
-import { Card, SUITS, Suit, suitOf } from '../../core/cards';
-import { Action } from '../../core/types';
+import { Card, SUITS, Suit, makeDeck, suitOf } from '../../core/cards';
+import { Action, BotLevel } from '../../core/types';
 import { winningIndex, wouldWin } from '../../core/trick';
-import { cardPoints, normalStrength, reverseStrength, sumPoints } from './rules';
+import { isMaster } from '../../core/bots';
+import { RANKS_29, cardPoints, normalStrength, reverseStrength, sumPoints } from './rules';
 import type { TwentyNineView } from './engine';
 
 const has = (v: TwentyNineView, type: string) => v.prompt?.buttons.find(b => b.action.type === type)?.action;
@@ -30,7 +31,9 @@ function bestTrump(hand: Card[]): Suit {
   return best;
 }
 
-export function twentyNineBot(v: TwentyNineView, rand: () => number): Action {
+const DECK = makeDeck(RANKS_29);
+
+export function twentyNineBot(v: TwentyNineView, rand: () => number, level: BotLevel = 'normal'): Action {
   const p = v.prompt;
   switch (v.phase) {
     case 'bid': {
@@ -70,6 +73,14 @@ export function twentyNineBot(v: TwentyNineView, rand: () => number): Action {
   const isTrump = (c: Card) => v.knownTrump !== null && suitOf(c) === v.knownTrump;
   const playersInTrick = v.sitOut !== null ? 3 : 4;
   const last = trick.length === playersInTrick - 1;
+  // Hard bots remember the cards played: a "master" can't be beaten in its own suit any more.
+  const hard = level === 'hard';
+  const master = (c: Card) => hard && isMaster(c, v.hand, v.played ?? [], DECK, strength);
+
+  if (hard && trick.length === 0) {
+    const cash = legal.filter(c => master(c) && !isTrump(c)).sort(desc);
+    if (cash.length) return { type: 'play', card: cash[0] };
+  }
 
   if (trick.length === 0) {
     // Lead a top card (strongest of its suit), otherwise a low card from the longest plain suit.
@@ -93,9 +104,17 @@ export function twentyNineBot(v: TwentyNineView, rand: () => number): Action {
   if (partnerWinning) {
     const safe = legal.filter(c => !isTrump(c));
     const pool = safe.length ? safe : legal;
-    return { type: 'play', card: pool.slice().sort(last ? desc : asc)[0] };
+    // Hard: partner's card is a master of the led suit and nobody has trumped, so feed it points.
+    const partnerCard = trick[wIdx].card;
+    const feed = hard && suitOf(partnerCard) === led && master(partnerCard) && !trick.some(p => trump !== null && suitOf(p.card) === trump);
+    return { type: 'play', card: pool.slice().sort(last || feed ? desc : asc)[0] };
   }
   const winners = legal.filter(c => wouldWin(trick, c, trump, strength)).sort((a, b) => strength(a) - strength(b));
+  if (hard && !last && winners.length && trickPts >= 1) {
+    // Win with the cheapest card that is certain to hold in its suit.
+    const sure = winners.filter(c => suitOf(c) === led && master(c));
+    if (sure.length) return { type: 'play', card: sure[0] };
+  }
   if (winners.length && (last || trickPts >= 1 || strength(winners[winners.length - 1]) === 8)) {
     return { type: 'play', card: last ? winners[0] : winners[winners.length - 1] };
   }

@@ -45,7 +45,11 @@ export interface BaseView {
   splash?: Splash | null;
   /** The latest thing a player said (a bid, call, pass, double), shown as a speech bubble at the seat. */
   speech?: Speech | null;
+  /** Every card played face up this hand, including the trick in progress (public knowledge). */
+  played?: Card[];
 }
+
+export type BotLevel = 'easy' | 'normal' | 'hard';
 
 /** Something a seat said. `n` counts up with each one, so the same words twice still show twice. */
 export interface Speech {
@@ -132,7 +136,7 @@ export interface GameEngine<S = any, O = any, V extends BaseView = BaseView> {
   viewFor(state: S, seat: number, names: string[]): V;
   isOver(state: S): boolean;
   /** Bots see only their own view, so they cannot cheat. */
-  botAct(view: V, rand: () => number): Action;
+  botAct(view: V, rand: () => number, level?: BotLevel): Action;
 }
 
 export const NEXT = (seat: number, n = 1) => (seat + n) % 4;

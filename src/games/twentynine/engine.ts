@@ -1,6 +1,7 @@
 import { Card, SUITS, SUIT_NAME, SUIT_SYMBOL, Suit, cardLabel, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
 import { Play, trickWinner } from '../../core/trick';
-import { Action, BaseView, GameEngine, NEXT, Prompt, PromptButton, ScoreLine, Scoreboard, Speech, Splash, TrumpInfo, teamName, withSpeech } from '../../core/types';
+import { Action, BaseView, GameEngine, NEXT, Prompt, PromptButton, ScoreLine, Scoreboard, Speech, Splash, TrumpInfo, BotLevel, teamName, withSpeech } from '../../core/types';
+import { BOT_LEVEL_FIELD } from '../../core/bots';
 import { ContractKind, RANKS_29, normalStrength, reverseStrength, sumPoints } from './rules';
 import { twentyNineBot } from './bot';
 
@@ -15,6 +16,7 @@ export interface TwentyNineOptions {
   allowDouble: boolean;
   allowSingleHand: boolean;
   singleHandPoints: number;
+  botLevel: BotLevel;
 }
 
 export interface TwentyNineState {
@@ -55,6 +57,8 @@ export interface TwentyNineState {
   winnerTeam: number | null;
   log: string[];
   said?: Speech | null;
+  /** Cards from finished tricks this hand (optional: rooms saved before it existed lack it). */
+  played?: Card[];
 }
 
 export type TwentyNineView = BaseView & {
@@ -85,7 +89,7 @@ function deal(s: TwentyNineState): TwentyNineState {
     highBid: 0, bidder: -1, kind: null, trump: null, trumpCard: null, revealed: false, revealedBy: null, mustTrump: null,
     target: 0, mult: 1, doubleQueue: [], doubleStage: 'double', doubledBy: null, singleAnswers: [null, null, null, null],
     single: null, trick: [], tricksPlayed: 0, points: [0, 0], tricksWon: [0, 0, 0, 0], wonSinceReveal: [false, false],
-    pairBy: null, lastTrick: null, roundSummary: null, log: [],
+    pairBy: null, lastTrick: null, roundSummary: null, log: [], played: [],
   };
 }
 
@@ -214,7 +218,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
   name: '29',
   defaultOptions: {
     targetPoints: 6, minBid: 16, trumpRevealOptional: true, allowNoTrump: true, allowReverse: true, allowSeventh: true,
-    allowPair: true, allowDouble: true, allowSingleHand: true, singleHandPoints: 3,
+    allowPair: true, allowDouble: true, allowSingleHand: true, singleHandPoints: 3, botLevel: 'normal',
   },
   optionFields: [
     { key: 'targetPoints', label: 'Game points to win (or lose)', type: 'number', min: 1, max: 20, group: 'Game' },
@@ -227,6 +231,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
     { key: 'allowDouble', label: 'Double / redouble', type: 'bool', group: 'Extras', help: 'Decided on the first 4 cards' },
     { key: 'allowSingleHand', label: 'Single hand', type: 'bool', group: 'Extras', help: 'Win all 8 tricks alone, partner sits out' },
     { key: 'singleHandPoints', label: 'Single hand worth', type: 'number', min: 1, max: 6, group: 'Extras', showIf: { key: 'allowSingleHand', is: true } },
+    BOT_LEVEL_FIELD,
   ],
 
   init(opts, seed) {
@@ -255,7 +260,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
       const wonSinceReveal = s.wonSinceReveal.slice();
       if (s.revealed) wonSinceReveal[team(w)] = true;
       let next: TwentyNineState = {
-        ...s, points, tricksWon, wonSinceReveal, lastTrick: s.trick, trick: [], turn: w, mustTrump: null,
+        ...s, points, tricksWon, wonSinceReveal, lastTrick: s.trick, played: [...(s.played ?? []), ...s.trick.map(p => p.card)], trick: [], turn: w, mustTrump: null,
         tricksPlayed: s.tricksPlayed + 1, phase: 'play',
       };
       if (s.single !== null && w !== s.single) next = scoreRound(next, true);
@@ -431,6 +436,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
       knownTrump,
       revealed: s.revealed,
       teamPoints: s.points,
+      played: [...(s.played ?? []), ...s.trick.map(p => p.card)],
       single: s.single,
       mult: s.mult,
     };

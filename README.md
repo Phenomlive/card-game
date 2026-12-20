@@ -32,6 +32,7 @@ npm run dev:server # build, then run the site + room server locally (http://loca
 - The room creator controls the options, seats and start. If they drop out, the next player in the room takes over until they're back.
 - **Turn timer** (lobby setting: Off or 15–90 s; online rooms default to 30 s): if a player doesn't act in time, a bot makes the move for them, so an idle player can't stall the table.
 - If a player refreshes or drops out, a bot plays their seat until they reconnect, and they automatically get their seat back.
+- **Bot level** (lobby setting: Easy, Normal or Hard). Easy bots often play a random legal card. Hard bots remember every card played this hand (public information only) to cash cards nobody can beat, and in Hearts to hunt the Q♠. A bot standing in for an absent or slow player always plays at Normal.
 
 The app picks one of two modes by itself:
 

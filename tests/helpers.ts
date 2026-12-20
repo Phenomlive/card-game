@@ -1,8 +1,11 @@
 import { mulberry32 } from '../src/core/cards';
-import { GameEngine } from '../src/core/types';
+import { BotLevel, GameEngine } from '../src/core/types';
 
-/** Play a whole game with 4 bots, asserting every bot action is legal. */
-export function simulate(engine: GameEngine, options: any, seed: number, maxSteps = 20000) {
+/**
+ * Play a whole game with 4 bots, asserting every bot action is legal. `levels` gives each seat's bot
+ * level (default all normal).
+ */
+export function simulate(engine: GameEngine, options: any, seed: number, maxSteps = 20000, levels: BotLevel[] = ['normal', 'normal', 'normal', 'normal']) {
   let s = engine.init({ ...engine.defaultOptions, ...options }, seed);
   const rand = mulberry32(seed ^ 0xabcdef);
   const names = ['A', 'B', 'C', 'D'];
@@ -18,7 +21,11 @@ export function simulate(engine: GameEngine, options: any, seed: number, maxStep
     }
     const seat = pending[0];
     const view = engine.viewFor(s, seat, names);
-    const action = engine.botAct(view, rand);
+    let action = engine.botAct(view, rand, levels[seat]);
+    // Same as the runner: easy bots often play any legal card.
+    if (levels[seat] === 'easy' && action.type === 'play' && view.legal.length > 1 && rand() < 0.45) {
+      action = { type: 'play', card: view.legal[Math.floor(rand() * view.legal.length)] };
+    }
     const res = engine.apply(s, seat, action);
     if ('error' in res) throw new Error(`Illegal bot action ${JSON.stringify(action)} in ${view.phase}: ${res.error}`);
     s = res.state;

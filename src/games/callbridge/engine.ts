@@ -1,6 +1,7 @@
 import { Card, FULL_RANKS, SUITS, SUIT_SYMBOL, Suit, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
 import { Play, trickWinner, wouldWin } from '../../core/trick';
-import { Action, BaseView, GameEngine, NEXT, Prompt, Scoreboard, Speech, withSpeech } from '../../core/types';
+import { Action, BaseView, BotLevel, GameEngine, NEXT, Prompt, Scoreboard, Speech, withSpeech } from '../../core/types';
+import { BOT_LEVEL_FIELD } from '../../core/bots';
 import { callBridgeBot } from './bot';
 
 export interface CallBridgeOptions {
@@ -15,6 +16,7 @@ export interface CallBridgeOptions {
   mustBeat: boolean;         // must play a winning card when possible
   redealWeak: boolean;       // redeal if a hand has no spade or no picture card
   announceVoids: boolean;    // tell the table which suits each player was dealt none of (e.g. "♥ off")
+  botLevel: BotLevel;
 }
 
 export interface CallBridgeState {
@@ -37,6 +39,8 @@ export interface CallBridgeState {
   winner: number | null;
   winReason: string | null;
   said?: Speech | null;
+  /** Cards from finished tricks this hand (optional: rooms saved before it existed lack it). */
+  played?: Card[];
 }
 
 export type CallBridgeView = BaseView & { calls: (number | null)[]; tricks: number[]; voids: Suit[][] };
@@ -60,7 +64,7 @@ function deal(s: CallBridgeState): CallBridgeState {
   }
   return {
     ...s, dealNo, hands, phase: 'call', calls: [null, null, null, null], tricks: [0, 0, 0, 0],
-    trick: [], turn: NEXT(s.dealer), lastTrick: null, roundSummary: null,
+    trick: [], turn: NEXT(s.dealer), lastTrick: null, roundSummary: null, played: [],
     voids: hands.map(h => SUITS.filter(su => !h.some(c => suitOf(c) === su))),
   };
 }
@@ -130,7 +134,7 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
   name: 'Call Bridge',
   defaultOptions: {
     minCall: 1, rounds: 5, targetScore: 0, overtrickBonus: true, overtrickPenalty: false, overtrickThreshold: 2,
-    eightInstantWin: true, mustTrump: true, mustBeat: false, redealWeak: true, announceVoids: true,
+    eightInstantWin: true, mustTrump: true, mustBeat: false, redealWeak: true, announceVoids: true, botLevel: 'normal',
   },
   optionFields: [
     { key: 'targetScore', label: 'Play to a target score', type: 'number', min: 0, max: 100, group: 'Game length', help: '0 = play a fixed number of hands instead' },
@@ -144,6 +148,7 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
     { key: 'overtrickPenalty', label: 'Penalty for too many extra tricks', type: 'bool', group: 'Scoring', help: 'Taking far more than you called counts as failing' },
     { key: 'overtrickThreshold', label: 'Penalty from this many over', type: 'number', min: 1, max: 6, group: 'Scoring', showIf: { key: 'overtrickPenalty', is: true }, help: 'e.g. 2: call 4, take 6 or more = −4' },
     { key: 'eightInstantWin', label: 'Making a call of 8+ wins the game', type: 'bool', group: 'Scoring' },
+    BOT_LEVEL_FIELD,
   ],
 
   init(opts, seed) {
@@ -182,7 +187,7 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
       const w = trickWinner(s.trick, 'S', strength);
       const tricks = s.tricks.slice();
       tricks[w]++;
-      let next: CallBridgeState = { ...s, tricks, lastTrick: s.trick, trick: [], turn: w, phase: 'play' };
+      let next: CallBridgeState = { ...s, tricks, lastTrick: s.trick, played: [...(s.played ?? []), ...s.trick.map(p => p.card)], trick: [], turn: w, phase: 'play' };
       if (next.hands.every(h => h.length === 0)) next = scoreRound(next);
       return { state: next, delay: 1200 };
     }
@@ -222,6 +227,7 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
       seatInfo: [0, 1, 2, 3].map(i => `Call ${s.calls[i] ?? '–'} · Won ${s.tricks[i]}`),
       offSuits: announced,
       speech: s.said ?? null,
+      played: [...(s.played ?? []), ...s.trick.map(p => p.card)],
       scoreboard: scoreboardFor(s, nm),
       trump: { suit: 'S', title: 'Spades', note: 'Always trump' },
       badges: s.opts.overtrickPenalty ? [`Penalty at +${s.opts.overtrickThreshold} over`] : [],

@@ -39,6 +39,7 @@ export function Lobby() {
   const visible = engine.optionFields.filter(f => !f.showIf || opts[f.showIf.key] === f.showIf.is);
   const groups: { name: string; fields: OptionField[] }[] = [];
   for (const f of visible) {
+    if (f.group === 'Table') continue; // shown in the Table section with the timer
     const name = f.group ?? 'Rules';
     let g = groups.find(x => x.name === name);
     if (!g) groups.push((g = { name, fields: [] }));
@@ -173,6 +174,35 @@ export function Lobby() {
                 </button>
               ))}
             </div>
+            {visible
+              .filter(f => f.group === 'Table' && f.type === 'select')
+              .map(f => (
+                <div key={f.key} className="opt-sub">
+                  <div className="opt-row">
+                    <div className="opt-text">
+                      <span className="opt-label">
+                        {f.label}
+                        {opts[f.key] !== engine.defaultOptions[f.key] && <span className="changed" title="Changed from the standard rules" />}
+                      </span>
+                      {f.help && <small>{f.help}</small>}
+                    </div>
+                  </div>
+                  <div className="segmented" role="radiogroup" aria-label={f.label}>
+                    {f.choices!.map(c => (
+                      <button
+                        key={c.value}
+                        role="radio"
+                        aria-checked={opts[f.key] === c.value}
+                        className={opts[f.key] === c.value ? 'on' : ''}
+                        disabled={!isHost}
+                        onClick={() => set(f.key, c.value)}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
           </div>
 
           {groups.map(g => (
@@ -204,7 +234,9 @@ function OptionRow({ field, value, isDefault, disabled, onChange }: { field: Opt
   const text = (
     <div className="opt-text">
       <span className="opt-label">
-        <SuitText text={field.label} />
+        <span>
+          <SuitText text={field.label} />
+        </span>
         {!isDefault && <span className="changed" title="Changed from the standard rules" />}
       </span>
       {field.help && (

@@ -1,5 +1,6 @@
-import { Card, rankOf, suitOf } from '../../core/cards';
-import { Action } from '../../core/types';
+import { Card, FULL_RANKS, makeDeck, rankOf, suitOf } from '../../core/cards';
+import { Action, BotLevel } from '../../core/types';
+import { isMaster, outstanding } from '../../core/bots';
 import { wouldWin } from '../../core/trick';
 import type { CallBridgeView } from './engine';
 
@@ -28,7 +29,7 @@ export function estimateTricks(hand: Card[]): number {
   return est;
 }
 
-export function callBridgeBot(v: CallBridgeView, rand: () => number): Action {
+export function callBridgeBot(v: CallBridgeView, rand: () => number, level: BotLevel = 'normal'): Action {
   if (v.prompt && v.phase === 'call') {
     const min = Number(v.prompt.buttons[0].label);
     const n = Math.max(min, Math.min(13, Math.round(estimateTricks(v.hand) * 1.1)));
@@ -38,6 +39,11 @@ export function callBridgeBot(v: CallBridgeView, rand: () => number): Action {
   if (legal.length === 1) return { type: 'play', card: legal[0] };
   const need = (v.calls[v.seat] ?? 0) - v.tricks[v.seat];
   const trick = v.trick;
+
+  if (level === 'hard') {
+    const card = hardPlay(v, need);
+    if (card) return { type: 'play', card };
+  }
 
   if (trick.length === 0) {
     if (need > 0) {
@@ -71,3 +77,46 @@ export function callBridgeBot(v: CallBridgeView, rand: () => number): Action {
   }
   return { type: 'play', card: legal.slice().sort(byRank)[0] };
 }
+
+/**
+ * Hard bots remember every card played. They cash "master" cards (nothing left out can beat them
+ * in their suit) while they still need tricks, avoid suits an opponent is known to be out of, and
+ * lead spades once nobody else holds any. Returns null to fall back to the normal play.
+ */
+function hardPlay(v: CallBridgeView, need: number): Card | null {
+  const played = v.played ?? [];
+  const legal = v.legal;
+  const master = (c: Card) => isMaster(c, v.hand, played, DECK, strength);
+  const spadesOut = outstanding('S', v.hand, played, DECK);
+  // A suit someone else announced as void can be trumped.
+  const othersVoid = (suit: string) => v.voids.some((vs, i) => i !== v.seat && vs.includes(suit as any));
+
+  if (v.trick.length === 0) {
+    if (need > 0) {
+      if (spadesOut === 0) {
+        const spade = legal.filter(c => suitOf(c) === 'S').sort(byRank).pop();
+        if (spade) return spade; // nobody can beat or trump it
+      }
+      const cash = legal.filter(c => suitOf(c) !== 'S' && master(c) && (spadesOut === 0 || !othersVoid(suitOf(c))));
+      if (cash.length) return cash.sort(byRank)[cash.length - 1];
+      return null;
+    }
+    // Made the call: lead something that is unlikely to win, never a master.
+    const safe = legal.filter(c => !master(c)).sort(byRank);
+    return safe[0] ?? null;
+  }
+
+  const led = suitOf(v.trick[0].card);
+  if (need > 0 && suitOf(legal[0]) === led) {
+    // Following: win with the cheapest master if nobody has trumped in yet.
+    const trumped = led !== 'S' && v.trick.some(p => suitOf(p.card) === 'S');
+    const winners = legal.filter(c => wouldWin(v.trick, c, 'S', strength));
+    if (!trumped && v.trick.length < 3) {
+      const sure = winners.filter(master).sort(byRank);
+      if (sure.length) return sure[0];
+    }
+  }
+  return null;
+}
+
+const DECK = makeDeck(FULL_RANKS);
