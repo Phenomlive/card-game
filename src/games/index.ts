@@ -9,8 +9,39 @@ export const ENGINES: Record<GameId, GameEngine> = {
   hearts: heartsEngine,
 };
 
-export const GAME_LIST: { id: GameId; name: string; blurb: string; teams: boolean }[] = [
-  { id: 'callbridge', name: 'Call Bridge', blurb: 'Spades are trump. Call your tricks and make them — no more, no less.', teams: false },
-  { id: 'twentynine', name: '29', blurb: 'Partnership game with bidding, hidden trump, pairs and single hands.', teams: true },
-  { id: 'hearts', name: 'Hearts', blurb: 'Avoid hearts and the Queen of spades — or shoot the moon.', teams: false },
+export interface GameMeta {
+  id: GameId;
+  name: string;
+  blurb: string;
+  teams: boolean;
+  /** A few cards that show what the game is about, for the game picker. */
+  art: string[];
+  tags: string[];
+}
+
+export const GAME_LIST: GameMeta[] = [
+  {
+    id: 'callbridge',
+    name: 'Call Bridge',
+    blurb: 'Spades are always trump. Call how many tricks you’ll win, then make exactly that.',
+    teams: false,
+    art: ['S14', 'S13', 'S12'],
+    tags: ['4 players', 'Every player for themselves', 'Spades trump'],
+  },
+  {
+    id: 'twentynine',
+    name: '29',
+    blurb: 'Bid for points with your partner. Hidden trump, pairs, doubles and single hands.',
+    teams: true,
+    art: ['H11', 'H9', 'H14'],
+    tags: ['4 players', '2 teams of 2', 'Bidding'],
+  },
+  {
+    id: 'hearts',
+    name: 'Hearts',
+    blurb: 'Dodge every heart and the Queen of spades, or take them all and shoot the moon.',
+    teams: false,
+    art: ['S12', 'H14', 'C2'],
+    tags: ['4 players', 'Every player for themselves', 'Lowest score wins'],
+  },
 ];

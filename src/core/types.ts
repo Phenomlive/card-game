@@ -1,4 +1,4 @@
-import { Card } from './cards';
+import { Card, Suit } from './cards';
 import { Play } from './trick';
 
 export type GameId = 'hearts' | 'callbridge' | 'twentynine';
@@ -37,6 +37,14 @@ export interface BaseView {
   timer?: { seats: number[]; endsIn: number; total: number };
   /** Always-visible score summary: game totals plus progress in the current hand. */
   scoreboard?: Scoreboard;
+  /** What this seat knows about trump. Absent = the game has no trump (Hearts) or none is set yet. */
+  trump?: TrumpInfo;
+}
+
+export interface TrumpInfo {
+  suit: Suit | null; // null: no trump suit, or not known to this seat
+  title: string; // e.g. "Spades", "Hidden", "No trump"
+  note?: string; // e.g. "Always trump", "Only you know"
 }
 
 export interface ScoreLine {
@@ -64,6 +72,10 @@ export interface OptionField {
   step?: number;
   choices?: { value: string | number; label: string }[];
   help?: string;
+  /** Section in the lobby, e.g. "Scoring". */
+  group?: string;
+  /** Only shown when another option has this value. */
+  showIf?: { key: string; is: any };
 }
 
 export interface SystemStep<S> { state: S; delay: number }

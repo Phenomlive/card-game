@@ -1,6 +1,6 @@
 import { Card, SUITS, SUIT_NAME, SUIT_SYMBOL, Suit, cardLabel, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
 import { Play, trickWinner } from '../../core/trick';
-import { Action, BaseView, GameEngine, NEXT, Prompt, PromptButton, ScoreLine, Scoreboard, teamName } from '../../core/types';
+import { Action, BaseView, GameEngine, NEXT, Prompt, PromptButton, ScoreLine, Scoreboard, TrumpInfo, teamName } from '../../core/types';
 import { ContractKind, RANKS_29, normalStrength, reverseStrength, sumPoints } from './rules';
 import { twentyNineBot } from './bot';
 
@@ -151,15 +151,14 @@ export function legalCards(s: TwentyNineState, seat: number): Card[] {
   return hand;
 }
 
-function contractLabel(s: TwentyNineState, viewer: number): string {
-  if (s.single !== null) return 'Single hand (no trump)';
-  if (s.kind === 'nt') return 'No Trump';
-  if (s.kind === 'reverse') return 'Reverse (no trump, 7 high)';
-  if (!s.kind) return '';
-  const known = s.revealed || viewer === s.bidder;
-  const base = s.kind === 'seventh' ? 'Seventh-card trump' : 'Trump';
-  if (s.kind === 'seventh' && !s.trump) return `${base}: set by the bidder's 7th card`;
-  return known && s.trump ? `${base}: ${SUIT_SYMBOL[s.trump]} ${SUIT_NAME[s.trump]}${s.revealed ? '' : ' (hidden)'}` : `${base}: hidden`;
+function trumpInfo(s: TwentyNineState, seat: number, known: Suit | null): TrumpInfo | undefined {
+  if (!s.kind || s.phase === 'bid' || s.phase === 'trump') return undefined;
+  if (s.single !== null) return { suit: null, title: 'No trump', note: 'Single hand' };
+  if (s.kind === 'nt') return { suit: null, title: 'No trump', note: 'Highest of the led suit wins' };
+  if (s.kind === 'reverse') return { suit: null, title: 'Reverse', note: 'No trump · 7 high' };
+  if (known) return { suit: known, title: SUIT_NAME[known], note: s.revealed ? 'Revealed' : 'Hidden · only you know' };
+  if (s.kind === 'seventh' && !s.trump) return { suit: null, title: 'Hidden', note: 'Set by the bidder’s 7th card' };
+  return { suit: null, title: 'Hidden', note: 'Call for it when you can’t follow suit' };
 }
 
 function scoreRound(s: TwentyNineState, earlyFail = false): TwentyNineState {
@@ -199,16 +198,16 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
     allowPair: true, allowDouble: true, allowSingleHand: true, singleHandPoints: 3,
   },
   optionFields: [
-    { key: 'targetPoints', label: 'Game points to win (or lose)', type: 'number', min: 1, max: 20 },
-    { key: 'minBid', label: 'Minimum bid', type: 'number', min: 14, max: 20 },
-    { key: 'trumpRevealOptional', label: 'Calling for trump is optional when void', type: 'bool', help: 'Off = you must ask to reveal trump when you cannot follow suit' },
-    { key: 'allowNoTrump', label: 'Allow “No Trump” contract', type: 'bool' },
-    { key: 'allowReverse', label: 'Allow “Reverse” contract (7 high, same points)', type: 'bool' },
-    { key: 'allowSeventh', label: 'Allow seventh-card trump', type: 'bool' },
-    { key: 'allowPair', label: 'Pair / marriage (K+Q of trump, ±4)', type: 'bool' },
-    { key: 'allowDouble', label: 'Double / redouble', type: 'bool' },
-    { key: 'allowSingleHand', label: 'Single hand', type: 'bool' },
-    { key: 'singleHandPoints', label: 'Single hand worth', type: 'number', min: 1, max: 6 },
+    { key: 'targetPoints', label: 'Game points to win (or lose)', type: 'number', min: 1, max: 20, group: 'Game' },
+    { key: 'minBid', label: 'Minimum bid', type: 'number', min: 14, max: 20, group: 'Game' },
+    { key: 'trumpRevealOptional', label: 'Calling for trump is optional when void', type: 'bool', group: 'Trump', help: 'Off = you must ask for trump when you can’t follow suit' },
+    { key: 'allowSeventh', label: 'Seventh-card trump', type: 'bool', group: 'Trump', help: 'The bidder may let their 7th card decide trump' },
+    { key: 'allowNoTrump', label: 'No Trump', type: 'bool', group: 'Special contracts', help: 'Highest card of the led suit wins' },
+    { key: 'allowReverse', label: 'Reverse', type: 'bool', group: 'Special contracts', help: 'No trump; 7 is high and J low; card points stay the same' },
+    { key: 'allowPair', label: 'Pair / marriage', type: 'bool', group: 'Extras', help: 'K+Q of trump moves the target by 4' },
+    { key: 'allowDouble', label: 'Double / redouble', type: 'bool', group: 'Extras', help: 'Decided on the first 4 cards' },
+    { key: 'allowSingleHand', label: 'Single hand', type: 'bool', group: 'Extras', help: 'Win all 8 tricks alone, partner sits out' },
+    { key: 'singleHandPoints', label: 'Single hand worth', type: 'number', min: 1, max: 6, group: 'Extras', showIf: { key: 'allowSingleHand', is: true } },
   ],
 
   init(opts, seed) {
@@ -403,8 +402,6 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
       badges.push(`Bid ${s.highBid} · ${nm(s.bidder)} (${teamName(team(s.bidder))})`);
       if (s.target !== s.highBid && s.target) badges.push(`Target ${s.target} after pair`);
       if (s.mult > 1) badges.push(s.mult === 2 ? 'Doubled ×2' : 'Redoubled ×4');
-      const cl = contractLabel(s, seat);
-      if (cl) badges.push(cl);
       if (s.single !== null) badges.push(`Single hand: ${nm(s.single)}`);
     }
 
@@ -475,6 +472,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
         rows: [...s.history.map(h => [fix(h.label), h.delta[0] || '', h.delta[1] || '']), ['Total', s.scores[0], s.scores[1]]],
       },
       scoreboard,
+      trump: trumpInfo(s, seat, knownTrump),
       roundSummary: s.roundSummary ? [...s.roundSummary, ...s.log].map(fix) : null,
       over: s.phase === 'over',
       result,

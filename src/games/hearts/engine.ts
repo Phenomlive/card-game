@@ -133,10 +133,10 @@ export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = 
   name: 'Hearts',
   defaultOptions: { targetScore: 100, jackOfDiamonds: false, passing: true, queenAfterBroken: true },
   optionFields: [
-    { key: 'targetScore', label: 'Game ends at', type: 'number', min: 25, max: 500, step: 25 },
-    { key: 'passing', label: 'Pass 3 cards (left, right, across, hold)', type: 'bool' },
-    { key: 'queenAfterBroken', label: 'Q♠ can’t be discarded until hearts are broken', type: 'bool', help: 'When you can’t follow suit, you may only throw the Q♠ once a heart has been played' },
-    { key: 'jackOfDiamonds', label: 'Jack of Diamonds counts −10', type: 'bool' },
+    { key: 'targetScore', label: 'Game ends at', type: 'number', min: 25, max: 500, step: 25, group: 'Game', help: 'When someone reaches this, the lowest score wins' },
+    { key: 'passing', label: 'Pass 3 cards before each hand', type: 'bool', group: 'Game', help: 'Left, right, across, then hold' },
+    { key: 'queenAfterBroken', label: 'Q♠ can’t be discarded until hearts are broken', type: 'bool', group: 'Rules', help: 'When you can’t follow suit, you may only throw the Q♠ once a heart has been played' },
+    { key: 'jackOfDiamonds', label: 'Jack of Diamonds counts −10', type: 'bool', group: 'Rules' },
   ],
 
   init(opts, seed) {
