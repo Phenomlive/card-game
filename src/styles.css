@@ -164,3 +164,30 @@ table.score tr.total td { font-weight: 700; border-top: 2px solid #9ca3af; }
 .clock.hurry span { color: #fff; }
 .status.hurry { background: #ef4444; color: #fff; animation: pulse .5s ease-in-out infinite alternate; }
 @keyframes pulse { to { transform: translateX(-50%) scale(1.06); } }
+
+/* ---------- scoreboard strip ---------- */
+.actions button.icon { padding: 4px 8px; display: inline-flex; align-items: center; }
+.scorestrip { display: flex; gap: 8px; align-items: stretch; padding: 6px 10px; background: rgba(0,0,0,.16); overflow-x: auto; cursor: pointer; }
+.ss-title { align-self: center; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; opacity: .75; white-space: nowrap; padding-right: 4px; }
+.ss-line { flex: 1 1 0; min-width: 150px; max-width: 280px; background: rgba(0,0,0,.22); border-radius: 10px; padding: 5px 9px 6px; border: 1px solid transparent; }
+.ss-line.me { border-color: rgba(255,255,255,.45); background: rgba(255,255,255,.1); }
+.ss-line.lead .ss-total { color: var(--accent); }
+.ss-head { display: flex; align-items: center; gap: 6px; }
+.ss-name { font-weight: 600; font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-lead { color: var(--accent); font-size: .8rem; }
+.ss-total { margin-left: auto; font-weight: 800; font-size: 1.15rem; }
+.ss-members { font-size: .72rem; opacity: .75; margin-top: -1px; }
+.ss-detail { font-size: .74rem; opacity: .9; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-bar { height: 5px; border-radius: 999px; background: rgba(0,0,0,.35); margin-top: 4px; overflow: hidden; }
+.ss-bar > div { height: 100%; border-radius: 999px; background: #e5e7eb; transition: width .3s ease; }
+.ss-bar.good > div { background: #4ade80; }
+.ss-bar.warn > div { background: var(--accent); }
+.ss-bar.bad > div { background: #f87171; }
+@media (max-width: 640px) {
+  .scorestrip { gap: 6px; padding: 5px 6px; }
+  .ss-title { display: none; }
+  .ss-line { min-width: 112px; padding: 4px 7px; }
+  .ss-name { font-size: .76rem; }
+  .ss-total { font-size: .95rem; }
+  .ss-detail, .ss-members { font-size: .64rem; }
+}

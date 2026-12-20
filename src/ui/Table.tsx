@@ -7,16 +7,22 @@ import { CardView } from './CardView';
 import { Rules } from './Rules';
 import { Modal } from './Modal';
 import { useCountdown } from './useCountdown';
+import { useMuted, useSounds } from './useSounds';
+import { Scoreboard } from '../core/types';
 
 const POS = ['bottom', 'left', 'top', 'right'] as const;
 
 export function Table() {
-  const { view, names, room, leave, lobby, mySeat } = useApp();
+  const { view, names, room, leave, lobby, mySeat, error } = useApp();
   const [selected, setSelected] = useState<Card[]>([]);
   const [showScores, setShowScores] = useState(false);
   const [showLast, setShowLast] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const msLeft = useCountdown(view);
+  const [muted, setMuted] = useMuted();
+  const teamsGame = !!view && GAME_LIST.find(g => g.id === view.game)!.teams;
+  const myClock = view && msLeft !== null && view.timer?.seats.includes(view.seat) ? Math.ceil(msLeft / 1000) : null;
+  useSounds(view, teamsGame, error, myClock);
 
   const selectKey = view?.prompt?.select ? view.phase + view.hand.length : '';
   useEffect(() => setSelected([]), [selectKey]);
@@ -89,6 +95,9 @@ export function Table() {
           ))}
         </div>
         <div className="actions">
+          <button className="icon" title={muted ? 'Sound off' : 'Sound on'} aria-label={muted ? 'Turn sound on' : 'Turn sound off'} onClick={() => setMuted(!muted)}>
+            <SpeakerIcon muted={muted} />
+          </button>
           {view.lastTrick && <button onClick={() => setShowLast(true)}>Last trick</button>}
           <button onClick={() => setShowScores(true)}>Scores</button>
           <button onClick={() => setShowRules(true)}>Rules</button>
@@ -101,6 +110,8 @@ export function Table() {
           </button>
         </div>
       </header>
+
+      {view.scoreboard && <ScoreStrip board={view.scoreboard} me={me} teams={teams} onOpen={() => setShowScores(true)} />}
 
       <div className="felt">
         {[0, 1, 2, 3].map(seatBox)}
@@ -196,6 +207,51 @@ export function Table() {
         </Modal>
       )}
       {showRules && <Rules game={view.game} onClose={() => setShowRules(false)} />}
+    </div>
+  );
+}
+
+function SpeakerIcon({ muted }: { muted: boolean }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+      {muted ? (
+        <path d="M17 9l5 6M22 9l-5 6" />
+      ) : (
+        <>
+          <path d="M16.5 8.5a5 5 0 0 1 0 7" />
+          <path d="M19 6a8.5 8.5 0 0 1 0 12" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Always-visible scores: one chip per player or team, with this hand's progress. */
+function ScoreStrip({ board, me, teams, onOpen }: { board: Scoreboard; me: number; teams: boolean; onOpen: () => void }) {
+  return (
+    <div className="scorestrip" onClick={onOpen} title="Show the full score sheet">
+      <div className="ss-title">{board.title}</div>
+      {board.lines.map((l, i) => (
+        <div key={i} className={'ss-line' + (l.seats.includes(me) ? ' me' : '') + (l.leading ? ' lead' : '')}>
+          <div className="ss-head">
+            {teams && <span className={'team-tag t' + (l.seats[0] % 2)}>{l.seats[0] % 2 === 0 ? 'A' : 'B'}</span>}
+            <span className="ss-name">
+              {l.label}
+              {l.seats.includes(me) && !teams && ' (you)'}
+            </span>
+            {l.leading && <span className="ss-lead" title="Leading">★</span>}
+            <span className="ss-total">{l.total}</span>
+          </div>
+          {l.members && <div className="ss-members">{l.members}</div>}
+          {l.detail && <div className="ss-detail">{l.detail}</div>}
+          {l.bar && (
+            <div className={'ss-bar ' + l.bar.tone}>
+              <div style={{ width: (l.bar.max ? Math.min(100, (l.bar.value / l.bar.max) * 100) : 0) + '%' }} />
+            </div>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

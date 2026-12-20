@@ -35,6 +35,24 @@ export interface BaseView {
   lastTrick: Play[] | null;
   /** Turn clock, added by the runner: seats on the clock and ms left (relative, so clock skew does not matter). */
   timer?: { seats: number[]; endsIn: number; total: number };
+  /** Always-visible score summary: game totals plus progress in the current hand. */
+  scoreboard?: Scoreboard;
+}
+
+export interface ScoreLine {
+  label: string; // "Team A" or a player's name
+  members?: string; // e.g. "Asha & Bilal" for a team
+  seats: number[]; // seats on this line (to mark "you" and team colours)
+  total: string; // game score, ready to display
+  detail?: string; // this hand, e.g. "Won 2 of 3 called"
+  /** Progress in this hand. tone: good = on track/made, bad = penalty points, warn = over the call. */
+  bar?: { value: number; max: number; tone: 'good' | 'bad' | 'warn' | 'neutral' };
+  leading?: boolean;
+}
+
+export interface Scoreboard {
+  title: string; // e.g. "Game to 6", "Hand 2 of 5", "Game to 100 · lowest wins"
+  lines: ScoreLine[];
 }
 
 export interface OptionField {

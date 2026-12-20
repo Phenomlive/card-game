@@ -1,6 +1,6 @@
 import { Card, FULL_RANKS, SUITS, SUIT_SYMBOL, Suit, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
 import { Play, trickWinner, wouldWin } from '../../core/trick';
-import { Action, BaseView, GameEngine, NEXT, Prompt } from '../../core/types';
+import { Action, BaseView, GameEngine, NEXT, Prompt, Scoreboard } from '../../core/types';
 import { callBridgeBot } from './bot';
 
 export interface CallBridgeOptions {
@@ -207,7 +207,6 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
     else if (s.phase === 'play') status = s.turn === seat ? 'Your turn' : `${nm(s.turn)}'s turn`;
     else if (s.phase === 'trickDone') status = `${nm(trickWinner(s.trick, 'S', strength))} wins the trick`;
     else if (s.phase === 'roundDone') status = 'Hand over — next hand starting…';
-    const handsLabel = s.opts.targetScore > 0 ? `to ${s.opts.targetScore}` : `hand ${Math.min(s.round + 1, s.opts.rounds)}/${s.opts.rounds}`;
     return {
       game: 'callbridge',
       seat,
@@ -219,10 +218,10 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
       trickWinner: s.phase === 'trickDone' ? trickWinner(s.trick, 'S', strength) : null,
       turn: s.phase === 'call' || s.phase === 'play' ? s.turn : null,
       sitOut: null,
-      seatInfo: [0, 1, 2, 3].map(i => `Call ${s.calls[i] ?? '–'} · Won ${s.tricks[i]} · ${fmt(s.scores[i])} pts` + (announced[i].length ? ` · ${offLabel(announced[i])} off` : '')),
+      seatInfo: [0, 1, 2, 3].map(i => `Call ${s.calls[i] ?? '–'} · Won ${s.tricks[i]}` + (announced[i].length ? ` · ${offLabel(announced[i])} off` : '')),
+      scoreboard: scoreboardFor(s, nm),
       badges: [
         'Trump: ♠ Spades',
-        `Game ${handsLabel}`,
         ...(s.opts.overtrickPenalty ? [`Penalty at +${s.opts.overtrickThreshold} over`] : []),
         ...announced.flatMap((v, i) => (v.length ? [`${i === seat ? 'You' : nm(i)}: ${offLabel(v)} off`] : [])),
       ],
@@ -244,3 +243,23 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
 
   botAct: callBridgeBot,
 };
+
+function scoreboardFor(s: CallBridgeState, nm: (i: number) => string): Scoreboard {
+  const o = s.opts;
+  const best = Math.max(...s.scores);
+  return {
+    title: o.targetScore > 0 ? `Game to ${o.targetScore}` : `Hand ${Math.min(s.round + 1, o.rounds)} of ${o.rounds}`,
+    lines: [0, 1, 2, 3].map(i => {
+      const call = s.calls[i];
+      const won = s.tricks[i];
+      let bar: Scoreboard['lines'][number]['bar'];
+      let detail = 'Calling…';
+      if (call != null) {
+        const over = o.overtrickPenalty && won >= call + o.overtrickThreshold;
+        detail = over ? `Won ${won}, called ${call}: too many!` : `Won ${won} of ${call} called`;
+        bar = { value: Math.min(won, call), max: call, tone: over ? 'bad' : won > call ? 'warn' : won === call ? 'good' : 'neutral' };
+      }
+      return { label: nm(i), seats: [i], total: fmt(s.scores[i]), detail, bar, leading: s.round > 0 && s.scores[i] === best && best !== 0 };
+    }),
+  };
+}
