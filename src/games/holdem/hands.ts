@@ -58,6 +58,9 @@ export function best(cards: Card[]): { score: number; cards: Card[] } {
   return top;
 }
 
+/** The category of a score: 0 high card … 8 straight flush (see CATEGORY). */
+export const categoryOf = (score: number) => Math.floor(score / B ** 5);
+
 const RANK_NAME: Record<number, [string, string]> = {
   2: ['Two', 'Twos'], 3: ['Three', 'Threes'], 4: ['Four', 'Fours'], 5: ['Five', 'Fives'], 6: ['Six', 'Sixes'], 7: ['Seven', 'Sevens'],
   8: ['Eight', 'Eights'], 9: ['Nine', 'Nines'], 10: ['Ten', 'Tens'], 11: ['Jack', 'Jacks'], 12: ['Queen', 'Queens'], 13: ['King', 'Kings'], 14: ['Ace', 'Aces'],

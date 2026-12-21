@@ -22,6 +22,7 @@ export function Table() {
   const [showLast, setShowLast] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [showAuction, setShowAuction] = useState(false);
+  const [showRanks, setShowRanks] = useState(false);
   const msLeft = useCountdown(view);
   const [muted, setMuted] = useMuted();
   const teamsGame = !!view && GAME_LIST.find(g => g.id === view.game)!.teams;
@@ -219,6 +220,7 @@ export function Table() {
             <SpeakerIcon muted={muted} />
           </button>
           {view.auction && view.phase !== 'auction' && view.auction.calls.length > 0 && <button onClick={() => setShowAuction(true)}>Bidding</button>}
+          {view.poker && <button onClick={() => setShowRanks(true)}>Hand ranks</button>}
           {view.lastTrick && <button onClick={() => setShowLast(true)}>Last trick</button>}
           <button onClick={() => setShowScores(true)}>Scores</button>
           <button onClick={() => setShowRules(true)}>Rules</button>
@@ -303,7 +305,11 @@ export function Table() {
         {poker && myTurn && (view.phase === 'preflop' || view.phase === 'flop' || view.phase === 'turn' || view.phase === 'river') && (
           <BetBar key={view.phase + poker.pot} p={poker} act={a => room.act(a)} />
         )}
-        {poker?.myHand && !poker.folded[me] && <div className="pk-myhand">{poker.myHand}</div>}
+        {poker?.myHand && !poker.folded[me] && (
+          <button className="pk-myhand" onClick={() => setShowRanks(true)} title="See how poker hands rank">
+            {poker.myHand}
+          </button>
+        )}
         {rummy?.stage && (
           <RummyControls
             t={rummy}
@@ -426,6 +432,11 @@ export function Table() {
           )}
         </Modal>
       )}
+      {showRanks && (
+        <Modal onClose={() => setShowRanks(false)} title="Poker hands, best first">
+          <HandRanks mine={view.poker && !view.poker.folded[me] ? view.poker.myRank : null} />
+        </Modal>
+      )}
       {showRules && <Rules game={view.game} onClose={() => setShowRules(false)} />}
     </div>
   );
@@ -509,6 +520,45 @@ function BidBox({ buttons, onAct }: { buttons: PromptButton[]; onAct: (a: Action
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Every poker hand from best to worst, with an example and what it takes; your current hand is marked. */
+const HAND_RANKS: { rank: number; name: string; example: Card[]; what: string }[] = [
+  { rank: 9, name: 'Royal flush', example: ['S14', 'S13', 'S12', 'S11', 'S10'], what: 'A K Q J 10, all one suit' },
+  { rank: 8, name: 'Straight flush', example: ['H9', 'H8', 'H7', 'H6', 'H5'], what: 'Five in a row, all one suit' },
+  { rank: 7, name: 'Four of a kind', example: ['C13', 'D13', 'H13', 'S13', 'D7'], what: 'Four cards of one rank' },
+  { rank: 6, name: 'Full house', example: ['S10', 'H10', 'D10', 'C4', 'S4'], what: 'Three of a kind plus a pair' },
+  { rank: 5, name: 'Flush', example: ['D14', 'D11', 'D8', 'D6', 'D2'], what: 'Five of one suit, not in a row' },
+  { rank: 4, name: 'Straight', example: ['C9', 'D8', 'S7', 'H6', 'C5'], what: 'Five in a row, mixed suits (A-2-3-4-5 counts too)' },
+  { rank: 3, name: 'Three of a kind', example: ['S7', 'H7', 'C7', 'D13', 'S3'], what: 'Three cards of one rank' },
+  { rank: 2, name: 'Two pair', example: ['H12', 'C12', 'S5', 'D5', 'H14'], what: 'Two different pairs' },
+  { rank: 1, name: 'Pair', example: ['S11', 'D11', 'C9', 'H6', 'S2'], what: 'Two cards of one rank' },
+  { rank: 0, name: 'High card', example: ['H14', 'S10', 'D8', 'C5', 'H3'], what: 'Nothing else: the highest card plays' },
+];
+
+function HandRanks({ mine }: { mine: number | null }) {
+  return (
+    <div className="hand-ranks">
+      <ol>
+        {HAND_RANKS.map(h => (
+          <li key={h.rank} className={h.rank === mine ? 'mine' : ''}>
+            <span className="hr-no">{10 - h.rank}</span>
+            <div className="hr-text">
+              <b>{h.name}</b>
+              {h.rank === mine && <span className="hr-you">You have this</span>}
+              <small>{h.what}</small>
+            </div>
+            <span className="hr-cards">
+              {h.example.map(c => (
+                <Mini key={c} card={c} />
+              ))}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="hint">Your hand is the best five cards from your two and the five on the board. If two hands are the same kind, the higher cards win (then the next highest, the “kicker”). Exactly equal hands split the pot. Suits never rank.</p>
     </div>
   );
 }

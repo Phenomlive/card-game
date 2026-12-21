@@ -85,6 +85,8 @@ export interface PokerTableView {
   minRaiseTo: number;
   maxRaiseTo: number;       // all in
   myHand: string | null;    // e.g. "Pair of Kings", once the flop is out
+  /** The rank of that hand: 0 high card … 8 straight flush, 9 royal flush; null before the flop. */
+  myRank: number | null;
 }
 
 export interface RummyMeldView {

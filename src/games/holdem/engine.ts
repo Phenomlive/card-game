@@ -1,7 +1,7 @@
 import { Card, FULL_RANKS, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand } from '../../core/cards';
 import { Action, BaseView, BotLevel, GameEngine, Scoreboard, Speech, Splash, withSpeech } from '../../core/types';
 import { BOT_LEVEL_FIELD } from '../../core/bots';
-import { best, handName } from './hands';
+import { best, categoryOf, handName } from './hands';
 import { holdemBot } from './bot';
 
 /**
@@ -296,7 +296,9 @@ export const holdemEngine: GameEngine<HoldemState, HoldemOptions, HoldemView> = 
     const out = s.stacks.map((c, i) => c === 0 && !s.inHand[i]);
     const ended = s.phase === 'handDone' || s.phase === 'over';
     const myCards = s.hands[seat] ?? [];
-    const mine = myCards.length && s.board.length ? handName(best([...myCards, ...s.board]).score) : null;
+    const myScore = myCards.length && s.board.length ? best([...myCards, ...s.board]).score : null;
+    const mine = myScore !== null ? handName(myScore) : null;
+    const myRank = myScore === null ? null : mine === 'Royal flush' ? 9 : categoryOf(myScore);
 
     let status = '';
     if (betting) status = myTurn ? (o.canCheck ? 'Your turn: check or bet' : `Your turn: ${o.toCall} to call`) : `${nm(s.turn)} is thinking…`;
@@ -364,6 +366,7 @@ export const holdemEngine: GameEngine<HoldemState, HoldemOptions, HoldemView> = 
         minRaiseTo: o.minRaiseTo,
         maxRaiseTo: o.maxRaiseTo,
         myHand: mine,
+        myRank,
       },
     };
   },
