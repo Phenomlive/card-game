@@ -76,7 +76,10 @@ export type TwentyNineView = BaseView & {
 const team = (seat: number) => seat % 2;
 const partner = (seat: number) => NEXT(seat, 2);
 const isTrumpContract = (s: TwentyNineState) => (s.kind === 'suit' || s.kind === 'seventh') && s.single === null;
-const strengthOf = (s: TwentyNineState) => (s.kind === 'reverse' ? reverseStrength : normalStrength);
+/** A contract the bidder keeps secret until someone calls for trump: a trump suit, No Trump or Reverse. */
+const isHiddenContract = (s: TwentyNineState) => s.kind !== null && s.single === null;
+/** Card order in force right now: Reverse only flips it once the contract has been revealed. */
+const strengthOf = (s: TwentyNineState) => (s.kind === 'reverse' && s.revealed && s.single === null ? reverseStrength : normalStrength);
 /** Trump that is in force for resolving tricks right now. */
 const effectiveTrump = (s: TwentyNineState): Suit | null => (isTrumpContract(s) && s.revealed ? s.trump : null);
 
@@ -128,7 +131,7 @@ function startPlay(s: TwentyNineState): TwentyNineState {
 }
 
 function canReveal(s: TwentyNineState, seat: number): boolean {
-  if (s.phase !== 'play' || s.turn !== seat || !isTrumpContract(s) || s.revealed || s.trick.length === 0) return false;
+  if (s.phase !== 'play' || s.turn !== seat || !isHiddenContract(s) || s.revealed || s.trick.length === 0) return false;
   const led = suitOf(s.trick[0].card);
   return !s.hands[seat].some(c => suitOf(c) === led);
 }
@@ -146,9 +149,10 @@ export function legalCards(s: TwentyNineState, seat: number): Card[] {
   const led = suitOf(s.trick[0].card);
   const follow = hand.filter(c => suitOf(c) === led);
   if (follow.length) return follow;
-  if (isTrumpContract(s)) {
+  if (isHiddenContract(s)) {
     if (!s.revealed) return s.opts.trumpRevealOptional ? hand : [];
-    if (s.mustTrump === seat) {
+    // After calling for trump you must play one if you can (No Trump / Reverse: there is none).
+    if (s.mustTrump === seat && isTrumpContract(s)) {
       const trumps = hand.filter(c => suitOf(c) === s.trump);
       if (trumps.length) return trumps;
     }
@@ -159,8 +163,12 @@ export function legalCards(s: TwentyNineState, seat: number): Card[] {
 function trumpInfo(s: TwentyNineState, seat: number, known: Suit | null): TrumpInfo | undefined {
   if (!s.kind || s.phase === 'bid' || s.phase === 'trump') return undefined;
   if (s.single !== null) return { suit: null, title: 'No trump', note: 'Single hand' };
-  if (s.kind === 'nt') return { suit: null, title: 'No trump', note: 'Highest of the led suit wins' };
-  if (s.kind === 'reverse') return { suit: null, title: 'Reverse', note: 'No trump · 7 high' };
+  if (s.kind === 'nt' || s.kind === 'reverse') {
+    const title = s.kind === 'nt' ? 'No trump' : 'Reverse';
+    if (s.revealed) return { suit: null, title, note: s.kind === 'nt' ? 'Highest of the led suit wins' : 'No trump · 7 high, J low' };
+    if (seat === s.bidder) return { suit: null, title, note: s.kind === 'nt' ? 'Hidden · only you know' : 'Hidden · 7 high once revealed' };
+    return { suit: null, title: 'Hidden', note: 'Call for it when you can’t follow suit' };
+  }
   if (known) return { suit: known, title: SUIT_NAME[known], note: s.revealed ? 'Revealed' : 'Hidden · only you know' };
   if (s.kind === 'seventh' && !s.trump) return { suit: null, title: 'Hidden', note: 'Set by the bidder’s 7th card' };
   return { suit: null, title: 'Hidden', note: 'Call for it when you can’t follow suit' };
@@ -168,8 +176,16 @@ function trumpInfo(s: TwentyNineState, seat: number, known: Suit | null): TrumpI
 
 /** Latest announcement for the middle of the table: the pair, else the trump reveal. */
 function splashFor(s: TwentyNineState, seat: number, nm: (i: number) => string): Splash | null {
-  if (!isTrumpContract(s) || !s.revealed || !s.trump || s.revealedBy === null) return null;
+  if (!isHiddenContract(s) || !s.revealed || s.revealedBy === null) return null;
   const who = (i: number) => (i === seat ? 'You' : nm(i));
+  if (s.kind === 'nt' || s.kind === 'reverse') {
+    const nt = s.kind === 'nt';
+    return {
+      key: `reveal-${s.dealNo}`, label: 'Contract revealed', symbol: nt ? '∅' : '⇅', title: nt ? 'No trump' : 'Reverse: 7 high, J low',
+      detail: `${who(s.revealedBy)} called for trump`, trump: true,
+    };
+  }
+  if (!s.trump) return null;
   const sym = SUIT_SYMBOL[s.trump];
   const red = s.trump === 'H' || s.trump === 'D';
   if (s.pairBy !== null) {
@@ -201,6 +217,8 @@ function scoreRound(s: TwentyNineState, earlyFail = false): TwentyNineState {
     label = `${s.target}${s.mult === 2 ? ' ×2' : s.mult === 4 ? ' ×4' : ''} (#${s.bidder})`;
     summary.push(`#${s.bidder} bid ${s.highBid}${s.target !== s.highBid ? ` (target ${s.target} after pair)` : ''}${s.mult > 1 ? `, ${s.mult === 2 ? 'doubled' : 'redoubled'}` : ''}.`);
     summary.push(`${teamName(t)} took ${s.points[t]} points — ${made ? 'made it' : 'failed'}: ${delta[t] > 0 ? '+' : ''}${delta[t]}`);
+    if (s.kind === 'nt') summary.push('The contract was No trump.');
+    if (s.kind === 'reverse') summary.push('The contract was Reverse (7 high once revealed).');
     if (s.trump && s.kind !== 'nt' && s.kind !== 'reverse') summary.push(`Trump was ${SUIT_SYMBOL[s.trump]}${s.trumpCard ? ` (7th card ${cardLabel(s.trumpCard)})` : ''}.`);
   }
   const scores = s.scores.map((v, i) => v + delta[i]);
@@ -226,7 +244,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
     { key: 'trumpRevealOptional', label: 'Calling for trump is optional when void', type: 'bool', group: 'Trump', help: 'Off = you must ask for trump when you can’t follow suit' },
     { key: 'allowSeventh', label: 'Seventh-card trump', type: 'bool', group: 'Trump', help: 'The bidder may let their 7th card decide trump' },
     { key: 'allowNoTrump', label: 'No Trump', type: 'bool', group: 'Special contracts', help: 'Highest card of the led suit wins' },
-    { key: 'allowReverse', label: 'Reverse', type: 'bool', group: 'Special contracts', help: 'No trump; 7 is high and J low; card points stay the same' },
+    { key: 'allowReverse', label: 'Reverse', type: 'bool', group: 'Special contracts', help: 'No trump; once revealed, 7 is high and J low; card points stay the same' },
     { key: 'allowPair', label: 'Pair / marriage', type: 'bool', group: 'Extras', help: 'K+Q of trump moves the target by 4' },
     { key: 'allowDouble', label: 'Double / redouble', type: 'bool', group: 'Extras', help: 'Decided on the first 4 cards' },
     { key: 'allowSingleHand', label: 'Single hand', type: 'bool', group: 'Extras', help: 'Win all 8 tricks alone, partner sits out' },
@@ -297,7 +315,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
           if (o.allowSeventh) buttons.push({ label: '7th card', action: { type: 'trump', choice: 'seventh' } });
           if (o.allowNoTrump) buttons.push({ label: 'No Trump', action: { type: 'trump', choice: 'nt' } });
           if (o.allowReverse) buttons.push({ label: 'Reverse', action: { type: 'trump', choice: 'reverse' } });
-          prompt = { title: `You won the bid at ${s.highBid}. Pick trump (hidden from others) or a special contract.`, buttons };
+          prompt = { title: `You won the bid at ${s.highBid}. Pick trump or a special contract. It stays hidden until someone calls for trump.`, buttons };
         }
         break;
       }
@@ -400,7 +418,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
       const w = s.winnerTeam;
       result = `${teamName(w)} (${nm(w)} & ${nm(w + 2)}) wins the game ${s.scores[0]} : ${s.scores[1]}!`;
     }
-    const sortStrength = s.kind === 'reverse' ? reverseStrength : normalStrength;
+    const sortStrength = strengthOf(s); // sorting by the reversed order would give a hidden Reverse away
 
     return {
       game: 'twentynine',
@@ -432,7 +450,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
       bidder: s.bidder >= 0 ? s.bidder : null,
       highBid: s.highBid,
       target: s.target,
-      kind: s.kind === 'suit' || s.kind === 'seventh' ? (knownTrump ? s.kind : 'hidden') : s.kind,
+      kind: s.kind === null || s.revealed || seat === s.bidder || s.single !== null ? s.kind : 'hidden',
       knownTrump,
       revealed: s.revealed,
       teamPoints: s.points,

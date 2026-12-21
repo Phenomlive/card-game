@@ -73,11 +73,38 @@ describe('29 contracts', () => {
     const s = E.systemStep(playState({ kind: 'nt', trump: null, trick: t, phase: 'trickDone', hands: [['H7'], ['S8'], ['H10'], ['D8']] }))!.state;
     expect(s.turn).toBe(2);
   });
-  it('reverse: 7 wins, points unchanged', () => {
+  it('reverse, once revealed: 7 wins, points unchanged', () => {
     const t = [{ seat: 0, card: 'H11' }, { seat: 1, card: 'H7' }, { seat: 2, card: 'H9' }, { seat: 3, card: 'H14' }];
-    const s = E.systemStep(playState({ kind: 'reverse', trump: null, trick: t, phase: 'trickDone', hands: [['C7'], ['C8'], ['C9'], ['C10']] }))!.state;
+    const s = E.systemStep(playState({ kind: 'reverse', trump: null, revealed: true, trick: t, phase: 'trickDone', hands: [['C7'], ['C8'], ['C9'], ['C10']] }))!.state;
     expect(s.turn).toBe(1);
     expect(s.points).toEqual([0, 6]); // J3 + 9:2 + A1 to team B (seat 1)
+  });
+  it('reverse while still hidden: the normal order applies (J wins)', () => {
+    const t = [{ seat: 0, card: 'H11' }, { seat: 1, card: 'H7' }, { seat: 2, card: 'H9' }, { seat: 3, card: 'H14' }];
+    const s = E.systemStep(playState({ kind: 'reverse', trump: null, revealed: false, trick: t, phase: 'trickDone', hands: [['C7'], ['C8'], ['C9'], ['C10']] }))!.state;
+    expect(s.turn).toBe(0);
+  });
+  it('No Trump and Reverse stay hidden from the other players until someone calls for trump', () => {
+    for (const kind of ['nt', 'reverse'] as const) {
+      const hands = [['H8'], ['S7', 'D9', 'C11'], ['C7'], ['D7']];
+      const s = playState({ kind, trump: null, bidder: 0, hands, trick: [{ seat: 0, card: 'H11' }], turn: 1, opts: { ...o, trumpRevealOptional: false } });
+      const other = E.viewFor(s, 1, ['A', 'B', 'C', 'D']);
+      expect(other.kind).toBe('hidden');
+      expect(other.trump!.title).toBe('Hidden');
+      expect(JSON.stringify(other)).not.toMatch(/No trump|Reverse|"nt"|"reverse"/);
+      // Hands are sorted the same as under a plain trump suit, so the order gives nothing away.
+      expect(other.hand).toEqual(E.viewFor({ ...s, kind: 'suit', trump: 'S' }, 1, ['A', 'B', 'C', 'D']).hand);
+      expect(E.viewFor(s, 0, ['A', 'B', 'C', 'D']).trump!.title).toBe(kind === 'nt' ? 'No trump' : 'Reverse'); // the bidder knows
+      // Void: must call for trump first (compulsory setting); then the contract is public and any card may be played.
+      expect(legalCards(s, 1)).toEqual([]);
+      const r = E.apply(s, 1, { type: 'reveal' });
+      if (!('state' in r)) throw new Error(r.error);
+      expect(legalCards(r.state, 1).sort()).toEqual(['C11', 'D9', 'S7']);
+      const after = E.viewFor(r.state, 2, ['A', 'B', 'C', 'D']);
+      expect(after.kind).toBe(kind);
+      expect(after.trump!.title).toBe(kind === 'nt' ? 'No trump' : 'Reverse');
+      expect(after.splash).toMatchObject({ label: 'Contract revealed', detail: 'B called for trump' });
+    }
   });
   it('pair lowers the bidder side target by 4 (min 16) and raises opponents by 4', () => {
     const base = playState({ revealed: true, wonSinceReveal: [true, true], target: 20, highBid: 20, turn: 0, hands: [['S13', 'S12', 'H7'], [], [], []] });

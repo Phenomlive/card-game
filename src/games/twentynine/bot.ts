@@ -64,7 +64,8 @@ export function twentyNineBot(v: TwentyNineView, rand: () => number, level: BotL
   const reveal = has(v, 'reveal');
   if (!legal.length) return reveal ?? { type: 'reveal' };
 
-  const strength = v.kind === 'reverse' ? reverseStrength : normalStrength;
+  // A hidden Reverse only flips the card order once it has been revealed.
+  const strength = v.kind === 'reverse' && v.revealed ? reverseStrength : normalStrength;
   const trump: Suit | null = v.revealed ? v.knownTrump : null;
   const trick = v.trick;
   const myTeam = v.seat % 2;
