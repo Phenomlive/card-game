@@ -1,4 +1,4 @@
-# Card Table: Call Bridge · 29 · Hearts
+# Card Table: Call Bridge · 29 · Hearts · Bridge
 
 A browser card game you can play against bots or with friends online. Deployed on Cloudflare, online games run on a small room server (a Worker with Durable Objects, free plan, no credit card), so nobody can see anyone else's cards. On any plain static host it falls back to peer-to-peer play, with no server at all.
 
@@ -9,6 +9,7 @@ A browser card game you can play against bots or with friends online. Deployed o
 | **Call Bridge** | Spades are always trump. Configurable scoring: minimum call, +0.1 for each extra trick, an **overtrick penalty** (taking call + N or more tricks counts as a failure), an instant win for making a call of 8 or more, a fixed number of hands or a target score, must-trump and must-beat rules, and a redeal for weak hands. |
 | **29** | Bidding from 16 to 28 and hidden trump, with **optional trump calling when void** (a setting). Contracts can also be **No Trump** (the highest card of the led suit wins) or **Reverse** (no trump, order flipped to 7 > 8 > Q > K > 10 > A > 9 > J, same card points). Like a trump suit, both stay hidden until someone calls for trump; Reverse only flips the order from then on. Also includes seventh-card trump, Pair/Marriage (±4), Double/Redouble (decided on the first 4 cards, before the rest are dealt), and Single Hand. |
 | **Hearts** | Standard rules: passing left, right, across, then hold; the 2♣ leads; hearts must be broken; Q♠ is worth 13; shooting the moon. Optional: the Q♠ can't be discarded until hearts are broken (on by default), the Q♠ can only be passed together with another spade (on by default; with no other spade you keep it), and the J♦ counts −10. Your hand is sorted with hearts at the right end. |
+| **Bridge** | International contract bridge: an auction with levels 1–7 in ♣ ♦ ♥ ♠ NT, doubles and redoubles; the declarer plays both hands, with dummy face up after the opening lead. **Chicago** scoring (a set of deals, each scored on its own as in duplicate, vulnerability rotating every 4 deals) or **rubber** scoring (below/above the line, games and the rubber bonus, optional honours). Bots bid a simple natural system: 5-card majors, 15–17 1NT, strong 2♣, weak twos. |
 
 Every game's options can be changed in the lobby before the game starts. Scores are always visible above the table, with each side's progress in the current hand. The game has sound effects (synthesised in the browser); the 🔊 button turns them off.
 

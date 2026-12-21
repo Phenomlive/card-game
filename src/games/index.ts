@@ -2,11 +2,13 @@ import { GameEngine, GameId } from '../core/types';
 import { heartsEngine } from './hearts/engine';
 import { callBridgeEngine } from './callbridge/engine';
 import { twentyNineEngine } from './twentynine/engine';
+import { bridgeEngine } from './bridge/engine';
 
 export const ENGINES: Record<GameId, GameEngine> = {
   callbridge: callBridgeEngine,
   twentynine: twentyNineEngine,
   hearts: heartsEngine,
+  bridge: bridgeEngine,
 };
 
 export interface GameMeta {
@@ -43,5 +45,13 @@ export const GAME_LIST: GameMeta[] = [
     teams: false,
     art: ['S12', 'H14', 'C2'],
     tags: ['4 players', 'Every player for themselves', 'Lowest score wins'],
+  },
+  {
+    id: 'bridge',
+    name: 'Bridge',
+    blurb: 'International contract bridge. Bid with your partner, then the declarer plays both hands with dummy face up.',
+    teams: true,
+    art: ['S14', 'H13', 'D12'],
+    tags: ['4 players', '2 teams of 2', 'Auction & dummy'],
   },
 ];

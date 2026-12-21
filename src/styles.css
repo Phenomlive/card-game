@@ -80,7 +80,7 @@ input, select { font: inherit; padding: 8px 10px; border: 1px solid #c9cdd3; bor
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .tag { font-size: .72rem; background: #f1f5f2; color: #24563d; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
 .rules-link { align-self: flex-start; margin-top: auto; font-size: .88rem; }
-.game-grid.compact { grid-template-columns: repeat(3, 1fr); margin-bottom: 0; }
+.game-grid.compact { grid-template-columns: repeat(4, 1fr); margin-bottom: 0; }
 .game-tile.compact .tile-art { height: 70px; }
 .game-tile.compact .tile-card { top: 12px; }
 .game-tile.compact .tile-card .card { --card-w: 40px; --card-h: 58px; border-radius: 6px; }
@@ -449,3 +449,73 @@ table.score tr.total td { font-weight: 700; border-top: 2px solid #9ca3af; }
 .topbar .suit-red, .seat .suit-red, .scorestrip .suit-red, .status:not(.mine) .suit-red { color: #ff7a85; }
 .topbar .suit-black, .seat .suit-black, .scorestrip .suit-black, .status:not(.mine) .suit-black { color: #fff; }
 .prompt-buttons .suit-sym { font-size: 1.2em; line-height: 1; }
+
+/* ---------- bridge: auction, bidding box, dummy ---------- */
+.auction-panel { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 1; background: rgba(0,0,0,.55);
+  border: 1px solid rgba(255,255,255,.18); border-radius: 12px; padding: 6px 8px 8px; max-height: 60%; overflow: auto; }
+table.auction { border-collapse: collapse; font-size: .9rem; min-width: 260px; }
+table.auction th { font-size: .74rem; font-weight: 700; padding: 3px 6px; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border-bottom: 1px solid rgba(255,255,255,.25); }
+table.auction th.vul { color: #ff8a94; }
+table.auction td { text-align: center; padding: 2px 6px; font-weight: 700; height: 1.6em; }
+table.auction td.pass { font-weight: 400; opacity: .7; font-size: .8rem; }
+table.auction td.dbl { color: #ff8a94; }
+table.auction td.next { color: var(--accent); }
+.dealer-mark { display: inline-block; margin-left: 4px; font-size: .62rem; background: var(--accent); color: #1b1b1b; border-radius: 4px; padding: 0 3px; vertical-align: 1px; }
+table.auction .suit-red { color: #ff7a85; }
+table.auction .suit-black { color: #fff; }
+table.auction.light { width: 100%; }
+table.auction.light th { color: var(--ink); border-bottom-color: #e5e7eb; }
+table.auction.light th.vul { color: var(--red); }
+table.auction.light td.dbl { color: var(--red); }
+table.auction.light .suit-red { color: var(--red); }
+table.auction.light .suit-black { color: #111; }
+.auction-final { font-weight: 700; margin: 10px 0 2px; }
+
+.bidbox { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.bb-levels, .bb-strains, .bb-calls { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; }
+.bb-levels button { width: 38px; padding: 5px 0; font-weight: 800; }
+.bb-levels button.on { background: var(--felt); border-color: var(--felt); color: #fff; }
+.bb-strain { width: 56px; padding: 6px 0; display: inline-flex; align-items: baseline; justify-content: center; gap: 2px; font-weight: 800; }
+.bb-strain .bb-l { font-size: .85rem; color: var(--muted); }
+.bb-strain .bb-s { font-size: 1.25rem; line-height: 1; }
+.bb-strain.red .bb-s { color: var(--red); }
+.bb-call { min-width: 84px; font-weight: 700; }
+.bb-call.pass { background: #dcfce7; border-color: #86efac; color: #166534; }
+.bb-call.double { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+.bb-call.redouble { background: #dbeafe; border-color: #93c5fd; color: #1e40af; }
+
+.dummy-hand { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; align-items: flex-start; }
+.dm-row { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; max-width: 330px; }
+.dm-suit { width: 1.2em; font-size: 1.1rem; text-align: center; color: #fff; }
+.dm-row.red .dm-suit { color: #ff7a85; }
+.dm-row.trump .dm-suit { color: var(--accent); }
+.dm-card { min-width: 28px; height: 34px; padding: 0 4px; border-radius: 6px; background: #fff; color: #111; font-weight: 800; font-size: 1rem;
+  border: 1px solid #9ca3af; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.dm-row.red .dm-card { color: var(--red); }
+.dm-row.trump .dm-card { border-color: #d9a630; background: linear-gradient(180deg, #fffdf5, #fff3cc); }
+.dm-card:disabled { opacity: 1; cursor: default; }
+.dummy-hand.active .dm-card.dim { opacity: .45; }
+.dm-card.playable { cursor: pointer; outline: 2px solid var(--accent); }
+.dm-card.playable:hover, .dm-card.lifted { transform: translateY(-4px); box-shadow: 0 6px 12px rgba(0,0,0,.35); }
+.seat.has-dummy { min-width: 0; }
+/* Across the table the suits sit side by side, so dummy stays clear of the trick. */
+.dummy-hand:not(.vertical) { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 4px 12px; max-width: 560px; }
+.dummy-hand:not(.vertical) .dm-row { flex-wrap: nowrap; }
+@media (max-width: 640px) {
+  .auction-panel { top: 62%; }
+  table.auction { min-width: 220px; font-size: .82rem; }
+  .dummy-hand:not(.vertical) { max-width: 92vw; gap: 3px 8px; }
+  table.auction th { max-width: 56px; padding: 2px 3px; }
+  .bb-levels button { width: 34px; }
+  .bb-strain { width: 50px; }
+  .bb-call { min-width: 72px; }
+  .seat-left.has-dummy, .seat-right.has-dummy { max-width: 124px; }
+  .dummy-hand.vertical .dm-row { max-width: 112px; }
+  .dummy-hand.vertical .dm-card { min-width: 19px; padding: 0 2px; }
+  /* Keep the trick clear of a dummy at the side. */
+  .felt.dummy-right .trick { margin-left: -14px; }
+  .felt.dummy-left .trick { margin-left: 14px; }
+  .dm-card { min-width: 21px; height: 27px; font-size: .82rem; padding: 0 3px; border-radius: 5px; }
+  .dm-suit { font-size: .95rem; }
+}

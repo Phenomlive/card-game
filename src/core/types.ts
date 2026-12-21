@@ -1,7 +1,7 @@
 import { Card, Suit } from './cards';
 import { Play } from './trick';
 
-export type GameId = 'hearts' | 'callbridge' | 'twentynine';
+export type GameId = 'hearts' | 'callbridge' | 'twentynine' | 'bridge';
 export type Action = { type: string; [k: string]: any };
 
 export interface PromptButton { label: string; action: Action; primary?: boolean }
@@ -10,6 +10,11 @@ export interface Prompt {
   buttons: PromptButton[];
   /** Ask the player to select `count` cards from their hand, then send {type: actionType, cards}. */
   select?: { count: number; label: string; actionType: string };
+  /**
+   * Show the buttons as a bidding box: a row of levels, then the strains of the chosen level.
+   * Bid buttons carry {type: 'bid', level, strain}; the others (Pass, Double, Redouble) sit below.
+   */
+  bidBox?: boolean;
 }
 
 /** Everything a single seat is allowed to see. Display-ready so the UI can stay generic. */
@@ -47,6 +52,21 @@ export interface BaseView {
   speech?: Speech | null;
   /** Every card played face up this hand, including the trick in progress (public knowledge). */
   played?: Card[];
+  /** Contract bridge: the dummy's cards, face up for everyone once the opening lead is made. */
+  dummy?: { seat: number; cards: Card[] } | null;
+  /** The seat whose cards this viewer plays right now when it isn't their own (the declarer playing dummy). */
+  actingFor?: number | null;
+  /** A bidding auction to show as a table: every call in order, starting with the dealer. */
+  auction?: AuctionView | null;
+}
+
+export interface AuctionView {
+  dealer: number;
+  calls: { seat: number; text: string }[];
+  /** Vulnerable by team (seats 0 & 2, seats 1 & 3). */
+  vul: [boolean, boolean];
+  /** The final contract once the auction is over, e.g. "4♠× by Asha". */
+  final?: string | null;
 }
 
 export type BotLevel = 'easy' | 'normal' | 'hard';

@@ -34,7 +34,7 @@ export function Home() {
           ))}
         </div>
         <h1>Card Table</h1>
-        <p className="tagline">Call Bridge, 29 and Hearts. Play against bots, or invite friends with a link. No sign-up.</p>
+        <p className="tagline">Call Bridge, 29, Hearts and Bridge. Play against bots, or invite friends with a link. No sign-up.</p>
       </header>
 
       {notice && (

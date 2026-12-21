@@ -49,6 +49,21 @@ const RULES: Record<GameId, { title: string; body: string[] }> = {
       'The game ends when someone reaches the target score (100). The lowest score wins.',
     ],
   },
+  bridge: {
+    title: 'Bridge',
+    body: [
+      '4 players in two partnerships (partners sit across). 52 cards, 13 each. Card order: A K Q J 10 … 2.',
+      'The auction: starting with the dealer, each player passes or bids a level (1–7) and a strain (♣ ♦ ♥ ♠ or NT, lowest to highest). A bid of 4♥ promises 6 + 4 = 10 tricks with hearts as trump. Each bid must be higher than the last: a higher level, or the same level in a higher strain.',
+      'You may double an opponent’s bid, and redouble an opponent’s double. Both raise the stakes. The auction ends after three passes in a row; four passes and the cards are dealt again.',
+      'The side with the last bid plays it: the first of them to name the final strain is the declarer. The player on the declarer’s left leads, then the declarer’s partner lays their cards face up as dummy, and the declarer plays them too.',
+      'You must follow suit if you can; otherwise play any card. The highest trump wins, or else the highest card of the suit led. The winner leads next.',
+      'Score for a made contract: 20 a trick in ♣/♦, 30 in ♥/♠, at NT 40 for the first and 30 for each after, ×2 doubled, ×4 redoubled. 100 or more is a game: 4♥, 4♠, 3NT, 5♣, 5♦. Bonuses for overtricks, small slam (12 tricks) and grand slam (13).',
+      'Going down gives the defenders 50 a trick (100 when vulnerable), more when doubled. Vulnerable sides win and lose more.',
+      'Chicago (standard): a set of deals, each scored on its own as in duplicate: game bonus 300 (500 vulnerable), part score 50. Vulnerability: nobody, then the dealer’s side twice, then both, every 4 deals.',
+      'Rubber (option): trick points go “below the line” toward a game of 100; a side that has won a game is vulnerable. The first side to win two games takes the rubber: +700, or +500 if the other side has a game. Honours (4 or 5 top trumps in one hand, or 4 aces at NT) score too.',
+      'Bots bid a simple natural system: 5-card majors, 1NT = 15–17, 2♣ = strong, weak twos.',
+    ],
+  },
 };
 
 export function Rules({ game, onClose }: { game: GameId; onClose: () => void }) {

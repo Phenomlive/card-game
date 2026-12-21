@@ -25,7 +25,8 @@ export function useSounds(view: BaseView | null, teams: boolean, error: string, 
       setTimeout(() => play(mine(w) ? 'trickMine' : 'trick'), 300);
     }
 
-    const myTurnNow = view.turn === me && p.turn !== me;
+    // My turn, or (bridge) my turn to play from dummy.
+    const myTurnNow = (view.turn === me && p.turn !== me) || (view.actingFor != null && view.actingFor !== p.actingFor);
     const newPrompt = !!view.prompt && !p.prompt && view.turn !== me;
     if (myTurnNow || newPrompt) play('turn');
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Card, SUIT_NAME, SUIT_SYMBOL, Suit, isRed, suitOf } from '../core/cards';
+import { Card, SUIT_NAME, SUIT_SYMBOL, Suit, isRed, rankLabel, rankOf, suitOf } from '../core/cards';
 import { Play } from '../core/trick';
 import { GAME_LIST } from '../games';
 import { useApp } from '../store';
@@ -10,7 +10,7 @@ import { useCountdown } from './useCountdown';
 import { SuitText } from './SuitText';
 import { useMuted, useSounds } from './useSounds';
 import { useTwoTap } from './prefs';
-import { Scoreboard, Splash, TrumpInfo } from '../core/types';
+import { Action, AuctionView, PromptButton, Scoreboard, Splash, TrumpInfo } from '../core/types';
 
 const POS = ['bottom', 'left', 'top', 'right'] as const;
 
@@ -20,6 +20,7 @@ export function Table() {
   const [showScores, setShowScores] = useState(false);
   const [showLast, setShowLast] = useState(false);
   const [showRules, setShowRules] = useState(false);
+  const [showAuction, setShowAuction] = useState(false);
   const msLeft = useCountdown(view);
   const [muted, setMuted] = useMuted();
   const teamsGame = !!view && GAME_LIST.find(g => g.id === view.game)!.teams;
@@ -66,13 +67,16 @@ export function Table() {
   // Tap twice to play: the first tap lifts the card.
   const [twoTap] = useTwoTap();
   const [lifted, setLifted] = useState<Card | null>(null);
-  const liftKey = view ? `${view.turn}:${view.hand.length}:${view.phase}` : '';
+  const liftKey = view ? `${view.turn}:${view.hand.length}:${view.phase}:${view.dummy?.cards.length ?? ''}` : '';
   useEffect(() => setLifted(null), [liftKey]);
 
   if (!view || !room) return null;
   const me = view.seat;
   const rel = (seat: number) => (seat - me + 4) % 4;
   const myTurn = view.turn === me;
+  /** Bridge: the declarer plays dummy's cards when dummy is on turn. */
+  const playingDummy = view.actingFor != null && view.dummy?.seat === view.actingFor;
+  const myMove = myTurn || playingDummy;
   const select = view.prompt?.select;
   const isHost = lobby?.owner === mySeat;
   const teams = GAME_LIST.find(g => g.id === view.game)!.teams;
@@ -84,7 +88,8 @@ export function Table() {
       setSelected(sel => (sel.includes(c) ? sel.filter(x => x !== c) : sel.length < select.count ? [...sel, c] : sel));
       return;
     }
-    if (!myTurn || !view.legal.includes(c)) return;
+    // `legal` only holds cards of the hand this seat plays now: its own, or dummy's.
+    if (!myMove || !view.legal.includes(c)) return;
     if (twoTap && lifted !== c) {
       setLifted(c);
       return;
@@ -116,8 +121,9 @@ export function Table() {
     const out = view.sitOut === seat;
     const away = isAway(seat);
     const bubble = bubbles[seat];
+    const dummy = view.dummy && view.dummy.seat === seat && seat !== me ? view.dummy : null;
     return (
-      <div key={seat} className={`seat seat-${pos}${view.turn === seat ? ' active' : ''}${out ? ' out' : ''}${away ? ' away' : ''}`}>
+      <div key={seat} className={`seat seat-${pos}${view.turn === seat ? ' active' : ''}${out ? ' out' : ''}${away ? ' away' : ''}${dummy ? ' has-dummy' : ''}`}>
         {bubble && (
           <div key={bubble.n} className="bubble" role="status">
             <SuitText text={bubble.text} />
@@ -136,7 +142,17 @@ export function Table() {
         <div className="seat-info">{out ? 'Sitting out' : <SuitText text={view.seatInfo[seat]} />}</div>
         {seat !== me && !!view.offSuits?.[seat]?.length && <OffChips suits={view.offSuits[seat]} who={`${names[seat]} has`} />}
         {clockFor(seat)}
-        {seat !== me && !out && (
+        {dummy && (
+          <DummyHand
+            cards={dummy.cards}
+            legal={playingDummy ? view.legal : []}
+            lifted={lifted}
+            trumpSuit={trumpSuit}
+            vertical={pos === 'left' || pos === 'right'}
+            onCard={onCard}
+          />
+        )}
+        {seat !== me && !out && !dummy && (
           <div className="opp-hand">
             {Array.from({ length: view.handCounts[seat] }).map((_, i) => (
               <CardView key={i} back small />
@@ -167,6 +183,7 @@ export function Table() {
           <button className="icon" title={muted ? 'Sound off' : 'Sound on'} aria-label={muted ? 'Turn sound on' : 'Turn sound off'} onClick={() => setMuted(!muted)}>
             <SpeakerIcon muted={muted} />
           </button>
+          {view.auction && view.phase !== 'auction' && view.auction.calls.length > 0 && <button onClick={() => setShowAuction(true)}>Bidding</button>}
           {view.lastTrick && <button onClick={() => setShowLast(true)}>Last trick</button>}
           <button onClick={() => setShowScores(true)}>Scores</button>
           <button onClick={() => setShowRules(true)}>Rules</button>
@@ -182,7 +199,7 @@ export function Table() {
 
       {view.scoreboard && <ScoreStrip board={view.scoreboard} me={me} teams={teams} onOpen={() => setShowScores(true)} />}
 
-      <div className="felt">
+      <div className={'felt' + (view.dummy && view.dummy.seat !== me ? ' dummy-' + POS[rel(view.dummy.seat)] : '')}>
         {view.trump && <TrumpEmblem t={view.trump} flash={!!splash?.trump} />}
         {splash && (
           <div key={splash.key} className={'reveal-splash' + (splash.red ? ' red' : '')} role="status" onClick={() => setSplash(null)}>
@@ -209,7 +226,12 @@ export function Table() {
               ))}
           </div>
         )}
-        <div className={'status' + (myTurn || onClock(me) ? ' mine' : '') + (onClock(me) && msLeft! <= 5000 ? ' hurry' : '')}>
+        {view.auction && (view.phase === 'auction' || view.phase === 'passedOut') && (
+          <div className="auction-panel">
+            <AuctionTable auction={view.auction} me={me} names={names} />
+          </div>
+        )}
+        <div className={'status' + (myMove || onClock(me) ? ' mine' : '') + (onClock(me) && msLeft! <= 5000 ? ' hurry' : '')}>
           <SuitText text={awayTurn ? `${shownName(view.turn!)} is offline — a bot is playing for them` : view.status} />
           {onClock(me) && ` · ${Math.ceil(msLeft! / 1000)}s`}
         </div>
@@ -222,6 +244,9 @@ export function Table() {
             <div className="prompt-title">
               <SuitText text={view.prompt.title} />
             </div>
+            {view.prompt.bidBox ? (
+              <BidBox key={view.auction?.calls.length} buttons={view.prompt.buttons} onAct={a => room.act(a)} />
+            ) : (
             <div className="prompt-buttons">
               {view.prompt.buttons.map((b, i) => (
                 <button key={i} className={b.primary ? 'primary' : ''} onClick={() => room.act(b.action)}>
@@ -238,6 +263,7 @@ export function Table() {
                 </button>
               )}
             </div>
+            )}
           </div>
         )}
         <div className={'hand' + (myTurn ? ' my-turn' : '')} style={{ ['--n' as any]: view.hand.length }}>
@@ -312,7 +338,131 @@ export function Table() {
           </div>
         </Modal>
       )}
+      {showAuction && view.auction && (
+        <Modal onClose={() => setShowAuction(false)} title="Bidding">
+          <AuctionTable auction={view.auction} me={me} names={names} light />
+          {view.auction.final && (
+            <p className="auction-final">
+              Contract: <SuitText text={view.auction.final} />
+            </p>
+          )}
+        </Modal>
+      )}
       {showRules && <Rules game={view.game} onClose={() => setShowRules(false)} />}
+    </div>
+  );
+}
+
+/**
+ * The auction so far, one column per player as seated (left, across, right, you), starting in the
+ * dealer's column. Vulnerable players' names are red, as on a bridge board.
+ */
+function AuctionTable({ auction, me, names, light }: { auction: AuctionView; me: number; names: string[]; light?: boolean }) {
+  const cols = [1, 2, 3, 0].map(k => (me + k) % 4);
+  const cells: (string | null)[] = Array(cols.indexOf(auction.dealer)).fill(null);
+  for (const c of auction.calls) cells.push(c.text);
+  if (!light && cells.length % 4 !== 0) cells.push('?'); // whose call it is
+  const rows: (string | null)[][] = [];
+  for (let i = 0; i < Math.max(cells.length, 1); i += 4) rows.push(cells.slice(i, i + 4));
+  return (
+    <table className={'auction' + (light ? ' light' : '')}>
+      <thead>
+        <tr>
+          {cols.map(s => (
+            <th key={s} className={auction.vul[s % 2] ? 'vul' : ''} title={auction.vul[s % 2] ? 'Vulnerable' : 'Not vulnerable'}>
+              {s === me ? 'You' : names[s]?.replace(/ \(away\)$/, '')}
+              {s === auction.dealer && <span className="dealer-mark" title="Dealer">D</span>}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i}>
+            {[0, 1, 2, 3].map(j => (
+              <td key={j} className={r[j] === '?' ? 'next' : r[j] === 'Pass' ? 'pass' : r[j] === 'X' || r[j] === 'XX' ? 'dbl' : ''}>
+                {r[j] && r[j] !== '?' ? <SuitText text={r[j]!} /> : r[j] === '?' ? '…' : ''}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** A bidding box: pick the level, then the strain. Pass, Double and Redouble sit alongside. */
+function BidBox({ buttons, onAct }: { buttons: PromptButton[]; onAct: (a: Action) => void }) {
+  const bids = buttons.filter(b => b.action.type === 'bid');
+  const others = buttons.filter(b => b.action.type !== 'bid');
+  const levels = [1, 2, 3, 4, 5, 6, 7];
+  const minLevel = bids.length ? Math.min(...bids.map(b => b.action.level)) : 0;
+  const [level, setLevel] = useState(minLevel);
+  const strains = ['C', 'D', 'H', 'S', 'N'];
+  return (
+    <div className="bidbox">
+      {bids.length > 0 && (
+        <>
+          <div className="bb-levels" role="radiogroup" aria-label="Level">
+            {levels.map(l => (
+              <button key={l} role="radio" aria-checked={level === l} className={level === l ? 'on' : ''} disabled={l < minLevel} onClick={() => setLevel(l)}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <div className="bb-strains">
+            {strains.map(st => {
+              const b = bids.find(x => x.action.level === level && x.action.strain === st);
+              const sym = st === 'N' ? 'NT' : SUIT_SYMBOL[st as Suit];
+              return (
+                <button key={st} className={'bb-strain' + (st === 'H' || st === 'D' ? ' red' : '')} disabled={!b} onClick={() => b && onAct(b.action)} aria-label={`Bid ${level} ${st === 'N' ? 'no trump' : SUIT_NAME[st as Suit]}`}>
+                  <span className="bb-l">{level}</span>
+                  <span className="bb-s">{sym}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      <div className="bb-calls">
+        {others.map((b, i) => (
+          <button key={i} className={'bb-call ' + b.action.type} onClick={() => onAct(b.action)}>
+            {b.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Bridge dummy: face-up cards in suit rows, playable by the declarer when dummy is on turn. */
+function DummyHand({ cards, legal, lifted, trumpSuit, vertical, onCard }: { cards: Card[]; legal: Card[]; lifted: Card | null; trumpSuit: Suit | null; vertical: boolean; onCard: (c: Card) => void }) {
+  const order: Suit[] = [];
+  for (const c of cards) if (!order.includes(suitOf(c))) order.push(suitOf(c));
+  const active = legal.length > 0;
+  return (
+    <div className={'dummy-hand' + (vertical ? ' vertical' : '') + (active ? ' active' : '')} aria-label="Dummy">
+      {order.map(su => (
+        <div key={su} className={'dm-row' + (isRed(su + '2') ? ' red' : '') + (su === trumpSuit ? ' trump' : '')}>
+          <span className="dm-suit">{SUIT_SYMBOL[su]}</span>
+          {cards
+            .filter(c => suitOf(c) === su)
+            .map(c => {
+              const ok = legal.includes(c);
+              return (
+                <button
+                  key={c}
+                  className={'dm-card' + (ok ? ' playable' : '') + (active && !ok ? ' dim' : '') + (lifted === c ? ' lifted' : '')}
+                  disabled={!ok}
+                  onClick={() => onCard(c)}
+                  aria-label={`${rankLabel(rankOf(c))} of ${SUIT_NAME[su]}`}
+                >
+                  {rankLabel(rankOf(c))}
+                </button>
+              );
+            })}
+        </div>
+      ))}
     </div>
   );
 }

@@ -13,7 +13,7 @@ describe('turn timer', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  for (const id of ['callbridge', 'twentynine', 'hearts'] as const) {
+  for (const id of ['callbridge', 'twentynine', 'hearts', 'bridge'] as const) {
     it(`${id}: an idle human is auto-played and the game keeps going`, () => {
       const E = ENGINES[id];
       const r = new GameRunner(E, E.defaultOptions, seats(), () => {}, 10, 42);
