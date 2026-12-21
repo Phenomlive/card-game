@@ -1,7 +1,7 @@
 import { Card, Suit } from './cards';
 import { Play } from './trick';
 
-export type GameId = 'hearts' | 'callbridge' | 'twentynine' | 'bridge';
+export type GameId = 'hearts' | 'callbridge' | 'twentynine' | 'bridge' | 'rummy500' | 'holdem';
 export type Action = { type: string; [k: string]: any };
 
 export interface PromptButton { label: string; action: Action; primary?: boolean }
@@ -58,6 +58,58 @@ export interface BaseView {
   actingFor?: number | null;
   /** A bidding auction to show as a table: every call in order, starting with the dealer. */
   auction?: AuctionView | null;
+  /** Rummy games: the stock, the discard pile and the melds on the table. */
+  rummy?: RummyTableView;
+  /** Poker: chips, bets, the board and what this seat may do. */
+  poker?: PokerTableView;
+}
+
+export interface PokerTableView {
+  board: Card[];
+  pot: number;              // everything in the middle, this street's bets included
+  bets: number[];           // this street, per seat
+  stacks: number[];
+  folded: boolean[];
+  out: boolean[];           // no chips left: out of the game
+  allIn: boolean[];
+  button: number;
+  blinds: [number, number];
+  street: 'preflop' | 'flop' | 'turn' | 'river' | 'showdown' | null;
+  /** Hole cards turned face up at the showdown (null = not shown). */
+  shown: (Card[] | null)[];
+  /** The pots just won, for the end of a hand. */
+  winners: { seat: number; amount: number; hand: string | null }[] | null;
+  /** This viewer, on turn: what it costs to stay in and the range of raises ("raise to" totals). */
+  toCall: number;
+  canCheck: boolean;
+  minRaiseTo: number;
+  maxRaiseTo: number;       // all in
+  myHand: string | null;    // e.g. "Pair of Kings", once the flop is out
+}
+
+export interface RummyMeldView {
+  id: number;
+  kind: 'set' | 'run';
+  cards: Card[];   // in order (runs low to high)
+  by: number;      // who put it down
+}
+
+export interface RummyTableView {
+  stock: number;
+  discard: Card[];          // bottom first; the whole pile is spread face up
+  melds: RummyMeldView[];
+  /** This viewer's turn: 'draw' (take a card) or 'meld' (meld, lay off, then discard); null otherwise. */
+  stage: 'draw' | 'meld' | null;
+  /** A card taken from the discard pile that must be melded or laid off this turn. */
+  mustUse: Card | null;
+  /** The card just taken from the top of the pile, which can't be discarded straight back. */
+  noDiscard: Card | null;
+  /** Discard pile positions this viewer may take from now (it takes that card and all above it). */
+  takeable: number[];
+  /** The stock is empty: this viewer may end the hand instead of drawing. */
+  canEnd: boolean;
+  /** You need a card left to discard when you go out. */
+  discardToGoOut: boolean;
 }
 
 export interface AuctionView {
@@ -147,6 +199,8 @@ export interface GameEngine<S = any, O = any, V extends BaseView = BaseView> {
   name: string;
   defaultOptions: O;
   optionFields: OptionField[];
+  /** Number of seats for these options (default 4). Seats are numbered 0..n-1, play goes up the numbers. */
+  playerCount?(options: O): number;
   init(options: O, seed: number): S;
   apply(state: S, seat: number, action: Action): { state: S } | { error: string };
   /** Seats whose input the game is waiting for. Empty = waiting on a system step (or over). */

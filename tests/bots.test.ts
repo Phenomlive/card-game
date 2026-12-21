@@ -18,7 +18,7 @@ describe('bot levels', () => {
   });
 
   it('the level is a normal, sanitised option in every game', () => {
-    for (const id of ['callbridge', 'hearts', 'twentynine', 'bridge'] as const) {
+    for (const id of ['callbridge', 'hearts', 'twentynine', 'bridge', 'rummy500', 'holdem'] as const) {
       expect(ENGINES[id].defaultOptions.botLevel).toBe('normal');
       expect(sanitizeOptions(id, { botLevel: 'hard' }).botLevel).toBe('hard');
       expect(sanitizeOptions(id, { botLevel: 'cheat' }).botLevel).toBe('normal');
@@ -33,6 +33,8 @@ describe('bot levels', () => {
       simulate(ENGINES.hearts, { targetScore: 50 }, seed, 20000, levels);
       simulate(ENGINES.twentynine, { targetPoints: 3 }, seed, 40000, levels);
       simulate(ENGINES.bridge, { scoring: seed % 3 === 0 ? 'rubber' : 'chicago' }, seed, 60000, levels);
+      simulate(ENGINES.rummy500, { target: 200 }, seed, 60000, levels);
+      simulate(ENGINES.holdem, { players: 4, chips: 300, blindEvery: 4 }, seed, 100000, levels);
     }
   });
 

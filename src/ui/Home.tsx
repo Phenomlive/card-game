@@ -34,7 +34,7 @@ export function Home() {
           ))}
         </div>
         <h1>Card Table</h1>
-        <p className="tagline">Call Bridge, 29, Hearts and Bridge. Play against bots, or invite friends with a link. No sign-up.</p>
+        <p className="tagline">Call Bridge, 29, Hearts, Bridge, Rummy 500 and Texas Hold'em. Play against bots, or invite friends with a link. No sign-up.</p>
       </header>
 
       {notice && (
@@ -80,7 +80,7 @@ export function Home() {
         <div className="play-choices">
           <button className="choice primary" onClick={() => startLocal(playerName, game)}>
             <span className="choice-title">Play vs bots</span>
-            <span className="choice-sub">You and 3 bots: pick the rules, then deal</span>
+            <span className="choice-sub">You and bots: pick the rules, then deal</span>
           </button>
           <button className="choice" onClick={() => createOnline(playerName, game)}>
             <span className="choice-title">Create online room</span>

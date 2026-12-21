@@ -2,21 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ENGINES } from '../src/games';
 import { GameRunner, SeatSlot } from '../src/session/runner';
 
-const seats = (): SeatSlot[] => [
-  { kind: 'human', name: 'Me', connected: true },
-  { kind: 'bot', name: 'B1' },
-  { kind: 'bot', name: 'B2' },
-  { kind: 'bot', name: 'B3' },
-];
+const seats = (n = 4): SeatSlot[] => [{ kind: 'human', name: 'Me', connected: true }, ...Array.from({ length: n - 1 }, (_, i): SeatSlot => ({ kind: 'bot', name: 'B' + (i + 1) }))];
 
 describe('turn timer', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  for (const id of ['callbridge', 'twentynine', 'hearts', 'bridge'] as const) {
+  for (const id of ['callbridge', 'twentynine', 'hearts', 'bridge', 'rummy500', 'holdem'] as const) {
     it(`${id}: an idle human is auto-played and the game keeps going`, () => {
       const E = ENGINES[id];
-      const r = new GameRunner(E, E.defaultOptions, seats(), () => {}, 10, 42);
+      const r = new GameRunner(E, E.defaultOptions, seats(E.playerCount?.(E.defaultOptions) ?? 4), () => {}, 10, 42);
       r.schedule();
       // Nobody ever acts for seat 0: run 30 simulated minutes.
       for (let i = 0; i < 1800; i++) vi.advanceTimersByTime(1000);

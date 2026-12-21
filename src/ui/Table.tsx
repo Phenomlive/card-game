@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Card, SUIT_NAME, SUIT_SYMBOL, Suit, isRed, rankLabel, rankOf, suitOf } from '../core/cards';
+import { Card, SUIT_NAME, SUIT_SYMBOL, Suit, cardLabel, isRed, rankLabel, rankOf, suitOf } from '../core/cards';
+import { layOff, meldShape } from '../games/rummy500/melds';
 import { Play } from '../core/trick';
 import { GAME_LIST } from '../games';
 import { useApp } from '../store';
@@ -10,7 +11,7 @@ import { useCountdown } from './useCountdown';
 import { SuitText } from './SuitText';
 import { useMuted, useSounds } from './useSounds';
 import { useTwoTap } from './prefs';
-import { Action, AuctionView, PromptButton, Scoreboard, Splash, TrumpInfo } from '../core/types';
+import { Action, AuctionView, PokerTableView, PromptButton, RummyTableView, Scoreboard, Splash, TrumpInfo } from '../core/types';
 
 const POS = ['bottom', 'left', 'top', 'right'] as const;
 
@@ -70,9 +71,20 @@ export function Table() {
   const liftKey = view ? `${view.turn}:${view.hand.length}:${view.phase}:${view.dummy?.cards.length ?? ''}` : '';
   useEffect(() => setLifted(null), [liftKey]);
 
+  // Rummy: cards chosen in hand for a meld, lay-off or discard; a discard pile position to take from.
+  const [rsel, setRsel] = useState<Card[]>([]);
+  const [pick, setPick] = useState<number | null>(null);
+  const rStage = view?.rummy?.stage ?? null;
+  const rKey = view?.rummy ? `${rStage}:${view.hand.join()}:${view.rummy.discard.length}` : '';
+  useEffect(() => {
+    setRsel(sel => sel.filter(c => view?.hand.includes(c)));
+    setPick(null);
+  }, [rKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!view || !room) return null;
   const me = view.seat;
-  const rel = (seat: number) => (seat - me + 4) % 4;
+  const nSeats = view.handCounts.length;
+  const rel = (seat: number) => (seat - me + nSeats) % nSeats;
   const myTurn = view.turn === me;
   /** Bridge: the declarer plays dummy's cards when dummy is on turn. */
   const playingDummy = view.actingFor != null && view.dummy?.seat === view.actingFor;
@@ -83,7 +95,15 @@ export function Table() {
   const trumpSuit = view.trump?.suit ?? null;
   const isTrump = (c: Card) => trumpSuit !== null && suitOf(c) === trumpSuit;
 
+  const rummy = view.rummy ?? null;
+  const poker = view.poker ?? null;
+  /** Rummy and poker seat any number of players: opponents in a row along the top. */
+  const rowLayout = !!(rummy || poker);
   const onCard = (c: Card) => {
+    if (rummy) {
+      if (rummy.stage === 'meld') setRsel(sel => (sel.includes(c) ? sel.filter(x => x !== c) : [...sel, c]));
+      return;
+    }
     if (select) {
       setSelected(sel => (sel.includes(c) ? sel.filter(x => x !== c) : sel.length < select.count ? [...sel, c] : sel));
       return;
@@ -116,14 +136,20 @@ export function Table() {
     );
   };
 
-  const seatBox = (seat: number) => {
-    const pos = POS[rel(seat)];
+  /** `inRow`: rummy lays out every opponent in a row above the board, whatever their number. */
+  const seatBox = (seat: number, inRow = false) => {
+    const pos = inRow ? 'opp' : POS[rel(seat)];
     const out = view.sitOut === seat;
     const away = isAway(seat);
     const bubble = bubbles[seat];
     const dummy = view.dummy && view.dummy.seat === seat && seat !== me ? view.dummy : null;
+    const pk = view.poker;
+    const pkGone = !!pk && (pk.folded[seat] || pk.out[seat]);
+    const pkShown = pk?.shown[seat] ?? null;
+    const pkWon = pk?.winners?.find(w => w.seat === seat);
     return (
-      <div key={seat} className={`seat seat-${pos}${view.turn === seat ? ' active' : ''}${out ? ' out' : ''}${away ? ' away' : ''}${dummy ? ' has-dummy' : ''}`}>
+      <div key={seat} className={`seat seat-${pos}${view.turn === seat ? ' active' : ''}${out || pkGone ? ' out' : ''}${away ? ' away' : ''}${dummy ? ' has-dummy' : ''}${pkWon ? ' won' : ''}`}>
+        {pk && pk.button === seat && !pk.out[seat] && <span className="pk-button" title="Dealer button">D</span>}
         {bubble && (
           <div key={bubble.n} className="bubble" role="status">
             <SuitText text={bubble.text} />
@@ -133,6 +159,7 @@ export function Table() {
           {teams && <span className={'team-tag t' + (seat % 2)}>{seat % 2 === 0 ? 'A' : 'B'}</span>}
           <b>{shownName(seat)}</b>
           {seat === me && ' (you)'}
+          {pkWon && <span className="pk-won">+{pkWon.amount}</span>}
         </div>
         {away && (
           <div className="away-tag" title="Their connection dropped. A bot plays for them until they come back.">
@@ -152,7 +179,15 @@ export function Table() {
             onCard={onCard}
           />
         )}
-        {seat !== me && !out && !dummy && (
+        {pk && pk.bets[seat] > 0 && <div className="pk-bet">{pk.bets[seat]}</div>}
+        {seat !== me && pkShown && (
+          <div className="opp-hand shown">
+            {pkShown.map(c => (
+              <CardView key={c} card={c} small />
+            ))}
+          </div>
+        )}
+        {seat !== me && !out && !dummy && !pkShown && (
           <div className="opp-hand">
             {Array.from({ length: view.handCounts[seat] }).map((_, i) => (
               <CardView key={i} back small />
@@ -199,7 +234,7 @@ export function Table() {
 
       {view.scoreboard && <ScoreStrip board={view.scoreboard} me={me} teams={teams} onOpen={() => setShowScores(true)} />}
 
-      <div className={'felt' + (view.dummy && view.dummy.seat !== me ? ' dummy-' + POS[rel(view.dummy.seat)] : '')}>
+      <div className={'felt' + (view.dummy && view.dummy.seat !== me ? ' dummy-' + POS[rel(view.dummy.seat)] : '') + (rummy ? ' rummy' : '') + (poker ? ' poker' : '') + (rowLayout ? ' rowlayout' : '')}>
         {view.trump && <TrumpEmblem t={view.trump} flash={!!splash?.trump} />}
         {splash && (
           <div key={splash.key} className={'reveal-splash' + (splash.red ? ' red' : '')} role="status" onClick={() => setSplash(null)}>
@@ -211,8 +246,34 @@ export function Table() {
             {splash.detail && <div className="rs-by">{splash.detail}</div>}
           </div>
         )}
-        {[0, 1, 2, 3].map(seatBox)}
-        <div className={'trick' + (view.trickWinner !== null ? ' sweep-' + POS[rel(view.trickWinner)] : '')}>{view.trick.map(trickCard)}</div>
+        {rowLayout ? (
+          <>
+            <div className="opp-row">{Array.from({ length: nSeats - 1 }, (_, k) => seatBox((me + 1 + k) % nSeats, true))}</div>
+            {seatBox(me)}
+          </>
+        ) : (
+          [0, 1, 2, 3].map(s => seatBox(s))
+        )}
+        {poker ? (
+          <PokerBoard p={poker} />
+        ) : rummy ? (
+          <RummyBoard
+            t={rummy}
+            names={names}
+            me={me}
+            sel={rsel}
+            pick={pick}
+            onStock={() => room.act({ type: 'drawStock' })}
+            onDiscard={i => {
+              // The top card is an ordinary draw; deeper ones take a confirming tap on the button below.
+              if (i === rummy.discard.length - 1) room.act({ type: 'takeDiscard', index: i });
+              else setPick(pick === i ? null : i);
+            }}
+            onMeld={id => room.act({ type: 'layoff', meld: id, cards: rsel })}
+          />
+        ) : (
+          <div className={'trick' + (view.trickWinner !== null ? ' sweep-' + POS[rel(view.trickWinner)] : '')}>{view.trick.map(trickCard)}</div>
+        )}
         {view.phase === 'call' && view.trick.length === 0 && view.offSuits?.some(v => v.length > 0) && (
           <div className="off-announce" role="status">
             <div className="oa-title">Sides off</div>
@@ -239,6 +300,22 @@ export function Table() {
       </div>
 
       <div className="bottom">
+        {poker && myTurn && (view.phase === 'preflop' || view.phase === 'flop' || view.phase === 'turn' || view.phase === 'river') && (
+          <BetBar key={view.phase + poker.pot} p={poker} act={a => room.act(a)} />
+        )}
+        {poker?.myHand && !poker.folded[me] && <div className="pk-myhand">{poker.myHand}</div>}
+        {rummy?.stage && (
+          <RummyControls
+            t={rummy}
+            sel={rsel}
+            pick={pick}
+            act={a => room.act(a)}
+            clear={() => {
+              setRsel([]);
+              setPick(null);
+            }}
+          />
+        )}
         {view.prompt && (
           <div className="prompt">
             <div className="prompt-title">
@@ -268,14 +345,15 @@ export function Table() {
         )}
         <div className={'hand' + (myTurn ? ' my-turn' : '')} style={{ ['--n' as any]: view.hand.length }}>
           {view.hand.map(c => {
-            const playable = select ? true : myTurn && view.legal.includes(c);
+            const playable = select || rummy?.stage === 'meld' ? true : myTurn && view.legal.includes(c);
             return (
               <CardView
                 key={c}
                 card={c}
                 playable={playable}
-                dim={!select && myTurn && view.legal.length > 0 && !playable}
-                selected={selected.includes(c) || lifted === c}
+                dim={!select && !rummy && myTurn && view.legal.length > 0 && !playable}
+                highlight={!!rummy?.mustUse && rummy.mustUse === c}
+                selected={selected.includes(c) || lifted === c || rsel.includes(c)}
                 trump={isTrump(c)}
                 onClick={() => onCard(c)}
               />
@@ -430,6 +508,179 @@ function BidBox({ buttons, onAct }: { buttons: PromptButton[]; onAct: (a: Action
             {b.label}
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** Poker: the pot and the five community cards. */
+function PokerBoard({ p }: { p: PokerTableView }) {
+  const label = p.street === 'showdown' ? 'Showdown' : p.street ? p.street[0].toUpperCase() + p.street.slice(1) : '';
+  return (
+    <div className="poker-board">
+      <div className="pk-pot">
+        <span className="pk-chip" aria-hidden="true" /> Pot <b>{p.pot}</b>
+        {label && <span className="pk-street">{label}</span>}
+      </div>
+      <div className="pk-cards">
+        {[0, 1, 2, 3, 4].map(i => (p.board[i] ? <CardView key={p.board[i]} card={p.board[i]} /> : <div key={i} className="pk-slot" />))}
+      </div>
+    </div>
+  );
+}
+
+/** Poker: Fold, Check/Call, and a raise with a slider and quick sizes. */
+function BetBar({ p, act }: { p: PokerTableView; act: (a: Action) => void }) {
+  const canRaise = p.maxRaiseTo > Math.max(...p.bets);
+  const bet = Math.max(...p.bets);
+  const [to, setTo] = useState(Math.min(p.maxRaiseTo, p.minRaiseTo));
+  const clamp = (n: number) => Math.round(Math.max(Math.min(p.minRaiseTo, p.maxRaiseTo), Math.min(p.maxRaiseTo, n)));
+  const word = bet === 0 ? 'Bet' : 'Raise to';
+  const allIn = to >= p.maxRaiseTo;
+  // A "pot" raise: call, then raise by the pot after the call.
+  const potTo = bet + p.pot + p.toCall;
+  return (
+    <div className="prompt betbar">
+      <div className="prompt-buttons">
+        {!p.canCheck && <button onClick={() => act({ type: 'fold' })}>Fold</button>}
+        {p.canCheck ? (
+          <button className="primary" onClick={() => act({ type: 'check' })}>
+            Check
+          </button>
+        ) : (
+          <button className="primary" onClick={() => act({ type: 'call' })}>
+            {p.maxRaiseTo <= bet ? 'All in' : 'Call'} {p.toCall}
+          </button>
+        )}
+        {canRaise && (
+          <button className="raise" onClick={() => act(allIn ? { type: 'allIn' } : { type: 'raise', to })}>
+            {allIn ? `All in ${p.maxRaiseTo}` : `${word} ${to}`}
+          </button>
+        )}
+      </div>
+      {canRaise && p.minRaiseTo < p.maxRaiseTo && (
+        <div className="bb-raise">
+          <input type="range" min={p.minRaiseTo} max={p.maxRaiseTo} step={1} value={to} onChange={e => setTo(clamp(Number(e.target.value)))} aria-label={`${word} amount`} />
+          <div className="bb-quick">
+            <button className="small" onClick={() => setTo(clamp(p.minRaiseTo))}>Min</button>
+            <button className="small" onClick={() => setTo(clamp(bet + (p.pot + p.toCall) / 2))}>½ pot</button>
+            <button className="small" onClick={() => setTo(clamp(potTo))}>Pot</button>
+            <button className="small" onClick={() => setTo(p.maxRaiseTo)}>All in</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A small face-up card: rank over suit. */
+function Mini({ card, className = '', onClick, title }: { card: Card; className?: string; onClick?: () => void; title?: string }) {
+  const su = suitOf(card);
+  return (
+    <span className={'rm-card' + (isRed(card) ? ' red' : '') + (className ? ' ' + className : '')} onClick={onClick} title={title} role={onClick ? 'button' : undefined}>
+      <span className="rm-r">{rankLabel(rankOf(card))}</span>
+      <span className="rm-s">{SUIT_SYMBOL[su]}</span>
+    </span>
+  );
+}
+
+/** Rummy: the stock, the spread discard pile and every meld on the table. */
+function RummyBoard({ t, names, me, sel, pick, onStock, onDiscard, onMeld }: {
+  t: RummyTableView; names: string[]; me: number; sel: Card[]; pick: number | null;
+  onStock: () => void; onDiscard: (i: number) => void; onMeld: (id: number) => void;
+}) {
+  const drawing = t.stage === 'draw';
+  const melding = t.stage === 'meld';
+  return (
+    <div className="rummy-board">
+      <div className="rm-piles">
+        <button className={'rm-stock' + (drawing && t.stock ? ' live' : '')} disabled={!drawing || !t.stock} onClick={onStock} title="Draw the top card of the stock">
+          {t.stock ? <CardView back /> : <div className="rm-empty">Empty</div>}
+          <span className="rm-count">{t.stock}</span>
+        </button>
+        <div className={'rm-discard' + (drawing ? ' live' : '')} aria-label="Discard pile">
+          {t.discard.length === 0 && <span className="rm-hint">Discard pile is empty</span>}
+          {t.discard.map((c, i) => {
+            const ok = drawing && t.takeable.includes(i);
+            const taking = pick !== null && i >= pick;
+            return (
+              <Mini
+                key={c}
+                card={c}
+                className={(ok ? 'takeable' : drawing ? 'locked' : '') + (taking ? ' taking' : '') + (i === t.discard.length - 1 ? ' top' : '')}
+                onClick={ok ? () => onDiscard(i) : undefined}
+                title={ok ? (i === t.discard.length - 1 ? 'Take this card' : `Take this and the ${t.discard.length - 1 - i} above it`) : undefined}
+              />
+            );
+          })}
+        </div>
+      </div>
+      <div className="rm-melds">
+        {t.melds.length === 0 && <span className="rm-hint">No melds yet</span>}
+        {t.melds.map(m => {
+          const fits = melding && sel.length > 0 && !!layOff(m, sel);
+          return (
+            <div key={m.id} className={'rm-meld' + (fits ? ' fits' : '')} onClick={fits ? () => onMeld(m.id) : undefined} role={fits ? 'button' : undefined} title={fits ? 'Lay off the selected cards here' : undefined}>
+              <div className="rm-meld-cards">
+                {m.cards.map(c => (
+                  <Mini key={c} card={c} />
+                ))}
+              </div>
+              <div className="rm-by">{m.by === me ? 'You' : names[m.by]?.replace(/ \(away\)$/, '')}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Rummy turn controls: draw or take, then meld / discard with the cards selected in hand. */
+function RummyControls({ t, sel, pick, act, clear }: { t: RummyTableView; sel: Card[]; pick: number | null; act: (a: Action) => void; clear: () => void }) {
+  if (t.stage === 'draw') {
+    const n = pick !== null ? t.discard.length - pick : 0;
+    return (
+      <div className="prompt">
+        <div className="prompt-title">{t.stock ? 'Draw from the stock, or tap a card in the discard pile' : 'The stock is empty: take a card you can use, or end the hand'}</div>
+        <div className="prompt-buttons">
+          {pick !== null ? (
+            <>
+              <button className="primary" onClick={() => act({ type: 'takeDiscard', index: pick })}>
+                Take {n} cards <SuitText text={`(from ${cardLabel(t.discard[pick])} up)`} />
+              </button>
+              <button onClick={clear}>Cancel</button>
+            </>
+          ) : (
+            t.stock > 0 && (
+              <button className="primary" onClick={() => act({ type: 'drawStock' })}>
+                Draw from stock
+              </button>
+            )
+          )}
+          {t.canEnd && <button onClick={() => act({ type: 'endRound' })}>End the hand</button>}
+        </div>
+      </div>
+    );
+  }
+  const shape = sel.length >= 3 ? meldShape(sel) : null;
+  const canDiscard = sel.length === 1 && !t.mustUse && (sel[0] !== t.noDiscard);
+  const fitsSomewhere = sel.length > 0 && t.melds.some(m => layOff(m, sel));
+  let title = t.mustUse ? `Use the ${cardLabel(t.mustUse)} you took: meld it or lay it off` : 'Select cards to meld or lay off, then select one to discard';
+  if (sel.length && fitsSomewhere) title = 'Tap a glowing meld to lay off the selected cards';
+  return (
+    <div className="prompt">
+      <div className="prompt-title">
+        <SuitText text={title} />
+      </div>
+      <div className="prompt-buttons">
+        <button className="primary" disabled={!shape} onClick={() => act({ type: 'meld', cards: sel })}>
+          Meld{shape ? ` (${shape.kind})` : ''}
+        </button>
+        <button disabled={!canDiscard} onClick={() => act({ type: 'discard', card: sel[0] })}>
+          Discard{sel.length === 1 ? ' ' : ''}
+          {sel.length === 1 && <SuitText text={cardLabel(sel[0])} />}
+        </button>
+        {sel.length > 0 && <button onClick={clear}>Clear</button>}
       </div>
     </div>
   );

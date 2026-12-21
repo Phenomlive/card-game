@@ -52,6 +52,43 @@ describe('room core (shared by the browser host and the server)', () => {
     core.closeAll('');
   });
 
+  it('seats follow the player count, but never drop a seated player', () => {
+    const core = serverRoom();
+    const a = player('a1');
+    const b = player('b1');
+    core.hello('tokA', 'Asha', a);
+    core.hello('tokB', 'Bilal', b);
+    core.message('tokA', { t: 'game', id: 'rummy500' });
+    expect(core.lobby.seats.length).toBe(4);
+    core.message('tokA', { t: 'options', opts: { players: 7 } });
+    expect(core.lobby.seats.length).toBe(7);
+    expect(core.lobby.seats.slice(2).every(s => s.kind === 'open')).toBe(true);
+    core.message('tokB', { t: 'sit', seat: 6 });
+    expect(lastLobby(b).you).toBe(6);
+    // Shrinking to 2 keeps both humans: Bilal moves up as the empty seats go.
+    core.message('tokA', { t: 'options', opts: { players: 2 } });
+    expect(core.lobby.seats.map(s => s.kind)).toEqual(['human', 'human']);
+    expect(lastLobby(b).you).toBe(1);
+    // It can't go below the humans already seated (the option is raised to match).
+    core.message('tokA', { t: 'game', id: 'hearts' });
+    expect(core.lobby.seats.length).toBe(4);
+    core.message('tokA', { t: 'start' });
+    expect(core.runner!.state.hands.length).toBe(4);
+    core.closeAll('');
+  });
+
+  it('a 6-player rummy game against bots starts with 5 bots, all named differently', () => {
+    const lobby = newLobby('rummy500', { players: 6 }, 0, false, null);
+    expect(lobby.seats.length).toBe(6);
+    const core = new RoomCore(lobby, 'me');
+    core.hello('me', 'Asha', player('m'));
+    core.start('me');
+    const names = core.lobby.seats.map(s => s.name);
+    expect(new Set(names).size).toBe(6);
+    expect(core.runner!.state.hands.length).toBe(6);
+    core.closeAll('');
+  });
+
   it('rematch: only the owner, only after game over; same seats and rules, fresh game', () => {
     const core = serverRoom();
     const a = player('a1');

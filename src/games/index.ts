@@ -3,12 +3,16 @@ import { heartsEngine } from './hearts/engine';
 import { callBridgeEngine } from './callbridge/engine';
 import { twentyNineEngine } from './twentynine/engine';
 import { bridgeEngine } from './bridge/engine';
+import { rummyEngine } from './rummy500/engine';
+import { holdemEngine } from './holdem/engine';
 
 export const ENGINES: Record<GameId, GameEngine> = {
   callbridge: callBridgeEngine,
   twentynine: twentyNineEngine,
   hearts: heartsEngine,
   bridge: bridgeEngine,
+  rummy500: rummyEngine,
+  holdem: holdemEngine,
 };
 
 export interface GameMeta {
@@ -53,5 +57,21 @@ export const GAME_LIST: GameMeta[] = [
     teams: true,
     art: ['S14', 'H13', 'D12'],
     tags: ['4 players', '2 teams of 2', 'Auction & dummy'],
+  },
+  {
+    id: 'rummy500',
+    name: 'Rummy 500',
+    blurb: 'Meld sets and runs. Dig deep into the discard pile for the card you need, but you must use it at once. First to 500 wins.',
+    teams: false,
+    art: ['H7', 'H8', 'H9'],
+    tags: ['2–8 players', 'Every player for themselves', 'Melds & discard pile'],
+  },
+  {
+    id: 'holdem',
+    name: 'Texas Hold’em',
+    blurb: 'Two cards each, five on the board, and the best five-card hand wins. Bet, bluff and fold your way to every chip.',
+    teams: false,
+    art: ['S14', 'H14', 'C13'],
+    tags: ['2–8 players', 'Play chips', 'Betting & bluffing'],
   },
 ];

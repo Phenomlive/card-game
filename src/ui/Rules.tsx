@@ -64,6 +64,33 @@ const RULES: Record<GameId, { title: string; body: string[] }> = {
       'Bots bid a simple natural system: 5-card majors, 1NT = 15–17, 2♣ = strong, weak twos.',
     ],
   },
+  rummy500: {
+    title: 'Rummy 500',
+    body: [
+      '2 to 8 players, each for themselves (set the number in the lobby). Two players get 13 cards each, three or more get 7. With five or more players, two decks are shuffled together, so there are two of every card.',
+      'One card starts the discard pile, the rest are the stock. The discard pile is spread out so every card in it can be seen.',
+      'On your turn, first take a card: the top of the stock, or any card in the discard pile — but then you take every card above it too, and you must use that deepest card in a meld or lay-off this same turn.',
+      'Then put down as many melds as you like: a set is 3 or 4 cards of one rank; a run is 3 or more cards in a row of one suit. The ace is high (Q-K-A) or low (A-2-3), never both (no K-A-2).',
+      'You may also lay off cards on any meld on the table, yours or anyone’s, to extend it. The cards you lay off score for you.',
+      'End your turn by discarding one card. You can’t throw back the single card you just took from the pile.',
+      'The hand ends when someone has no cards left (going out; by default you may go out by melding everything, or the option makes you keep a card to discard), or when the stock runs out: then you may only take from the pile if you use the card, otherwise end the hand.',
+      'Scoring: every card you put on the table scores for you, every card left in your hand counts against you. 2–9 are 5 points, 10 J Q K are 10, an ace is 15 (only 1 when played low in A-2-3; always 15 in your hand).',
+      'The first player to reach 500 (adjustable) wins; if several do in the same hand, the highest score wins.',
+    ],
+  },
+  holdem: {
+    title: 'Texas Hold’em',
+    body: [
+      '2 to 8 players, no-limit, with play chips (no real money). Everyone starts with the same stack; the last player with chips wins. The blinds double every few hands (adjustable) so the game finishes.',
+      'Each hand, the two players after the dealer button post the small and big blind. Everyone gets two cards only they can see.',
+      'Betting goes round to the left: fold (give up the hand), check (when there is nothing to pay), call (match the bet), or raise (a raise is at least as big as the last one; you can always go all in).',
+      'Then three cards are dealt face up in the middle (the flop), then one more (the turn), then a last one (the river), with a round of betting after each.',
+      'If everyone else folds, the last player in wins the pot without showing. Otherwise the remaining players show their cards, and the best five-card hand made from their two cards and the five on the board wins.',
+      'Hands, best first: straight flush, four of a kind, full house, flush, straight (A-2-3-4-5 counts, with the 5 high), three of a kind, two pair, pair, high card. Equal hands split the pot.',
+      'A player who goes all in can only win as much from each other player as they put in themselves; the rest makes a side pot between the others.',
+      'With two players left, the dealer posts the small blind and acts first before the flop.',
+    ],
+  },
 };
 
 export function Rules({ game, onClose }: { game: GameId; onClose: () => void }) {

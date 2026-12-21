@@ -19,6 +19,15 @@ export function useSounds(view: BaseView | null, teams: boolean, error: string, 
 
     if (view.hand.length > p.hand.length) play('deal', view.hand.length - p.hand.length);
     else if (view.trick.length > p.trick.length) play('play');
+    else if (view.poker && p.poker) {
+      // Poker: the board being dealt, or chips going in.
+      if (view.poker.board.length > p.poker.board.length) play('deal', view.poker.board.length - p.poker.board.length);
+      else if (view.poker.pot > p.poker.pot) play('play');
+    } else if (view.rummy && p.rummy) {
+      // Rummy: a discard or a meld/lay-off by anyone.
+      const size = (r: NonNullable<BaseView['rummy']>) => r.discard.length * 100 + r.melds.reduce((n, m) => n + m.cards.length, 0);
+      if (size(view.rummy) > size(p.rummy)) play('play');
+    }
 
     if (view.trickWinner !== null && p.trickWinner === null) {
       const w = view.trickWinner;

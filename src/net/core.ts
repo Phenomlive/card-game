@@ -19,7 +19,7 @@ export interface RoomSnapshot {
   game: { state: any } | null;
 }
 
-const BOT_NAMES = ['Rafi (bot)', 'Mitu (bot)', 'Sami (bot)', 'Tania (bot)', 'Joy (bot)', 'Nila (bot)'];
+const BOT_NAMES = ['Rafi (bot)', 'Mitu (bot)', 'Sami (bot)', 'Tania (bot)', 'Joy (bot)', 'Nila (bot)', 'Rumi (bot)', 'Tuhin (bot)'];
 const OPEN: SeatSlot = { kind: 'open', name: 'Open' };
 
 export interface CoreHooks {
@@ -194,7 +194,7 @@ export class RoomCore {
 
   sit(token: string, to: number) {
     const from = this.seatOf(token);
-    if (this.lobby.started || from < 0 || !Number.isInteger(to) || to < 0 || to > 3 || from === to) return;
+    if (this.lobby.started || from < 0 || !Number.isInteger(to) || to < 0 || to >= this.lobby.seats.length || from === to) return;
     const seats = this.lobby.seats;
     if (seats[to].kind === 'human') return;
     [seats[from], seats[to]] = [seats[to], seats[from]];
@@ -207,12 +207,14 @@ export class RoomCore {
     if (this.lobby.started || !this.isOwner(token) || !Object.hasOwn(ENGINES, id)) return;
     this.lobby.gameId = id;
     this.lobby.options = sanitizeOptions(id, opts ?? this.hooks.optionsFor?.(id) ?? {});
+    this.fitSeats();
     this.settingsChanged();
   }
 
   setOptions(token: string, opts: any) {
     if (this.lobby.started || !this.isOwner(token) || !opts || typeof opts !== 'object') return;
     this.lobby.options = sanitizeOptions(this.lobby.gameId, { ...this.lobby.options, ...opts });
+    this.fitSeats();
     this.settingsChanged();
   }
 
@@ -222,13 +224,30 @@ export class RoomCore {
     this.settingsChanged();
   }
 
+  /**
+   * Match the seats to the game's player count. New seats are open (online) or bots; seats are removed
+   * from the end, bots and open seats first, and never below the humans already seated.
+   */
+  private fitSeats() {
+    let n = seatCount(this.lobby.gameId, this.lobby.options);
+    const seats = this.lobby.seats;
+    const humans = seats.filter(s => s.kind === 'human').length;
+    if (n < humans) {
+      n = humans;
+      this.lobby.options = sanitizeOptions(this.lobby.gameId, { ...this.lobby.options, players: n });
+      n = seatCount(this.lobby.gameId, this.lobby.options);
+    }
+    while (seats.length < n) seats.push(this.lobby.online ? { ...OPEN } : { kind: 'bot', name: this.freeBotName() });
+    for (let i = seats.length - 1; seats.length > n && i >= 0; i--) if (seats[i].kind !== 'human') seats.splice(i, 1);
+  }
+
   private settingsChanged() {
     this.hooks.settings?.(this.lobby);
     this.emitLobby();
   }
 
   setSeatKind(token: string, seat: number, kind: 'bot' | 'open') {
-    if (this.lobby.started || !this.isOwner(token) || !Number.isInteger(seat) || seat < 0 || seat > 3) return;
+    if (this.lobby.started || !this.isOwner(token) || !Number.isInteger(seat) || seat < 0 || seat >= this.lobby.seats.length) return;
     if (kind !== 'bot' && kind !== 'open') return;
     const s = this.lobby.seats[seat];
     if (s.token === token) return; // can't kick yourself
@@ -352,9 +371,15 @@ export function newLobby(gameId: GameId, options: any, turnSeconds: number, onli
     online,
     turnSeconds: cleanSeconds(turnSeconds),
     owner: 0,
-    // Seat 0 is left open for the creator; vs bots, the other three are bots.
-    seats: [{ ...OPEN }, ...[0, 1, 2].map((i): SeatSlot => (online ? { ...OPEN } : { kind: 'bot', name: BOT_NAMES[i] }))],
+    // Seat 0 is left open for the creator; vs bots, the others are bots.
+    seats: [{ ...OPEN }, ...BOT_NAMES.slice(0, seatCount(gameId, sanitizeOptions(gameId, options)) - 1).map((name): SeatSlot => (online ? { ...OPEN } : { kind: 'bot', name }))],
   };
+}
+
+/** How many seats a game has with these options. */
+export function seatCount(id: GameId, opts: any): number {
+  const e = ENGINES[id];
+  return e.playerCount ? e.playerCount({ ...e.defaultOptions, ...opts }) : 4;
 }
 
 /** Keep only known options, each coerced to its type and range (the server can't trust clients). */

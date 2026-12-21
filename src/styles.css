@@ -80,7 +80,7 @@ input, select { font: inherit; padding: 8px 10px; border: 1px solid #c9cdd3; bor
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .tag { font-size: .72rem; background: #f1f5f2; color: #24563d; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
 .rules-link { align-self: flex-start; margin-top: auto; font-size: .88rem; }
-.game-grid.compact { grid-template-columns: repeat(4, 1fr); margin-bottom: 0; }
+.game-grid.compact { grid-template-columns: repeat(5, 1fr); margin-bottom: 0; }
 .game-tile.compact .tile-art { height: 70px; }
 .game-tile.compact .tile-card { top: 12px; }
 .game-tile.compact .tile-card .card { --card-w: 40px; --card-h: 58px; border-radius: 6px; }
@@ -182,7 +182,7 @@ input.switch:disabled { opacity: .6; cursor: default; }
   .game-grid:not(.compact) .tags { display: none; }
   .segmented { flex-wrap: nowrap; }
   .segmented button { padding: 5px 2px; font-size: .8rem; min-width: 0; }
-  .game-grid.compact { gap: 6px; }
+  .game-grid.compact { gap: 6px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 86px; overflow-x: auto; padding-bottom: 4px; }
   .game-tile.compact .tile-art { height: 58px; }
   .opt-groups { grid-template-columns: 1fr; }
   .lobby-head h1 { font-size: 1.8rem; }
@@ -518,4 +518,86 @@ table.auction.light .suit-black { color: #111; }
   .felt.dummy-left .trick { margin-left: 14px; }
   .dm-card { min-width: 21px; height: 27px; font-size: .82rem; padding: 0 3px; border-radius: 5px; }
   .dm-suit { font-size: .95rem; }
+}
+
+/* ---------- rummy: any number of opponents in a row on top, the board (stock, discard pile, melds) below ---------- */
+.felt.rowlayout { display: flex; flex-direction: column; }
+.opp-row { position: relative; z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; padding: 8px 8px 0; }
+.seat.seat-opp { position: relative; min-width: 128px; }
+.seat-opp .bubble { top: calc(100% + 8px); left: 50%; translate: -50% 0; }
+.seat-opp .bubble::after { top: -4px; left: calc(50% - 5px); }
+.rummy-board { position: relative; flex: 1; min-height: 0; margin: 8px 8px 108px; display: flex; flex-direction: column; align-items: center; gap: 12px; overflow-y: auto; padding: 4px; }
+.rm-piles { display: flex; align-items: center; gap: 14px; max-width: 100%; }
+.rm-stock { position: relative; padding: 0; border: none; background: none; border-radius: 8px; flex: none; }
+.rm-stock:disabled { opacity: 1; cursor: default; }
+.rm-stock.live .card { box-shadow: 0 0 0 3px var(--accent), 0 4px 10px rgba(0,0,0,.35); }
+.rm-stock.live:hover .card { transform: translateY(-3px); }
+.rm-count { position: absolute; right: -8px; bottom: -8px; background: #111; color: #fff; font-size: .75rem; font-weight: 800; border-radius: 999px; padding: 1px 7px; border: 2px solid #fff; }
+.rm-empty { width: var(--card-w); height: var(--card-h); border: 2px dashed rgba(255,255,255,.4); border-radius: 8px; display: grid; place-items: center; font-size: .75rem; color: rgba(255,255,255,.7); }
+.rm-discard { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; min-height: 48px; max-width: 560px; padding: 6px 8px; border-radius: 10px; background: rgba(0,0,0,.18); }
+.rm-hint { font-size: .8rem; opacity: .7; padding: 0 6px; }
+.rm-card { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 32px; height: 44px; border-radius: 6px; background: #fff;
+  color: #111; border: 1px solid #9ca3af; box-shadow: 0 1px 3px rgba(0,0,0,.3); font-weight: 800; line-height: 1; user-select: none; transition: transform .1s; }
+.rm-card.red { color: var(--red); }
+.rm-r { font-size: .95rem; }
+.rm-s { font-size: 1rem; margin-top: 1px; }
+.rm-card.takeable { cursor: pointer; }
+.rm-card.takeable:hover, .rm-card.takeable:hover ~ .rm-card, .rm-card.taking { transform: translateY(-4px); box-shadow: 0 0 0 2px var(--accent), 0 4px 8px rgba(0,0,0,.35); }
+.rm-card.locked { opacity: .55; }
+.rm-card.top { border-color: #111; }
+.rm-melds { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 900px; }
+.rm-meld { background: rgba(0,0,0,.22); border-radius: 10px; padding: 5px 6px 3px; border: 2px solid transparent; }
+.rm-meld.fits { cursor: pointer; border-color: var(--accent); box-shadow: 0 0 14px rgba(242,193,78,.6); animation: blink 1.2s ease-in-out infinite; }
+.rm-meld-cards { display: flex; }
+.rm-meld-cards .rm-card + .rm-card { margin-left: -6px; }
+.rm-by { font-size: .66rem; text-align: center; opacity: .75; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+@media (max-width: 640px) {
+  .opp-row { gap: 4px; padding: 6px 4px 0; }
+  .seat.seat-opp { min-width: 0; max-width: 118px; padding: 3px 8px; }
+  .seat-opp .opp-hand { display: none; }
+  .rummy-board { margin: 6px 4px 100px; gap: 8px; }
+  .rm-piles { gap: 10px; }
+  .rm-card { width: 25px; height: 35px; border-radius: 5px; }
+  .rm-r { font-size: .78rem; }
+  .rm-s { font-size: .8rem; }
+  .rm-discard { padding: 4px 5px; gap: 2px; }
+  .rm-melds { gap: 6px; }
+  .rm-meld-cards .rm-card + .rm-card { margin-left: -5px; }
+}
+/* ---------- poker ---------- */
+.poker-board { position: relative; flex: 1; min-height: 0; margin: 8px 8px 108px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.pk-pot { display: inline-flex; align-items: center; gap: 8px; background: rgba(0,0,0,.35); padding: 4px 14px; border-radius: 999px; font-size: .95rem; }
+.pk-pot b { font-size: 1.15rem; color: var(--accent); }
+.pk-street { font-size: .7rem; text-transform: uppercase; letter-spacing: .1em; opacity: .75; margin-left: 4px; }
+.pk-chip { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle, #fff 0 30%, #c8102e 32% 62%, #fff 64% 70%, #c8102e 72%); box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.pk-cards { display: flex; gap: 8px; }
+.pk-slot { width: var(--card-w); height: var(--card-h); border-radius: 8px; border: 2px dashed rgba(255,255,255,.25); }
+.pk-cards .card { animation: fly-in .3s cubic-bezier(.2, .8, .3, 1); --fx: 0px; --fy: -12vh; --fr: 0deg; }
+.pk-button { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; border-radius: 50%; background: #fff; color: #111; font-weight: 800; font-size: .78rem;
+  display: grid; place-items: center; box-shadow: 0 2px 5px rgba(0,0,0,.4); border: 2px solid #d1d5db; }
+.pk-bet { display: inline-block; margin-top: 4px; padding: 1px 10px 1px 22px; border-radius: 999px; background: rgba(0,0,0,.45); font-weight: 800; font-size: .85rem; color: var(--accent);
+  background-image: radial-gradient(circle at 11px 50%, #fff 0 3px, #c8102e 3.5px 6px, transparent 6.5px); }
+.pk-won { margin-left: 6px; font-weight: 800; color: #4ade80; animation: hr-pop .4s cubic-bezier(.2, 1.5, .4, 1) both; }
+.seat.won { box-shadow: 0 0 0 3px #4ade80, 0 0 18px rgba(74,222,128,.5); }
+.opp-hand.shown .card { margin-left: 2px; }
+.card.small .pip { font-size: 15px; }
+.card.small .corner { font-size: 10px; top: 2px; left: 3px; }
+.card.small .corner.br { display: none; }
+.betbar { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.betbar button.raise { background: #1d4ed8; border-color: #1e40af; color: #fff; font-weight: 700; }
+.bb-raise { display: flex; flex-direction: column; gap: 6px; width: min(420px, 86vw); }
+.bb-raise input[type=range] { width: 100%; accent-color: var(--felt); padding: 0; border: none; }
+.bb-quick { display: flex; gap: 6px; justify-content: center; }
+.pk-myhand { background: rgba(0,0,0,.4); padding: 2px 12px; border-radius: 999px; font-size: .85rem; font-weight: 700; color: var(--accent); }
+@media (max-width: 640px) {
+  .poker-board { margin: 6px 4px 100px; gap: 8px; }
+  .pk-cards { gap: 4px; }
+  .pk-cards .card, .pk-slot { --card-w: 52px; --card-h: 74px; width: 52px; height: 74px; }
+  .card.small .pip { font-size: 11px; }
+  .card.small .corner { font-size: 8px; }
+  .seat-opp .opp-hand.shown { display: flex; }
+  /* Several rows of opponents: small bubbles on the box's bottom edge, clear of the next row. */
+  .seat-opp .bubble { top: auto; bottom: -10px; font-size: .74rem; padding: 2px 9px; }
+  .seat-opp .bubble::after { display: none; }
+  .opp-hand.shown .card.small { width: 26px; height: 38px; }
 }

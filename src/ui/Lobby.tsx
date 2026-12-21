@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { OptionField } from '../core/types';
 import { ENGINES, GAME_LIST } from '../games';
 import { useApp } from '../store';
@@ -12,6 +12,14 @@ export function Lobby() {
   const { room, lobby, mySeat, leave } = useApp();
   const [copied, setCopied] = useState(false);
   const [showRules, setShowRules] = useState(false);
+  // On a phone the game picker scrolls sideways: keep the chosen game in view.
+  const gridRef = useRef<HTMLDivElement>(null);
+  const gameId = lobby?.gameId;
+  useEffect(() => {
+    const grid = gridRef.current;
+    const tile = grid?.querySelector<HTMLElement>('.game-tile.active');
+    if (grid && tile) grid.scrollLeft = tile.offsetLeft - grid.offsetLeft - (grid.clientWidth - tile.offsetWidth) / 2;
+  }, [gameId]);
   if (!room) return null;
   if (!lobby)
     return (
@@ -88,7 +96,7 @@ export function Lobby() {
           </button>
         </div>
         {isHost ? (
-          <div className="game-grid compact">
+          <div className="game-grid compact" ref={gridRef}>
             {GAME_LIST.map(g => (
               <GameTile key={g.id} g={g} compact active={g.id === lobby.gameId} onPick={() => room.setGame?.(g.id)} />
             ))}
