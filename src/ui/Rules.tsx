@@ -40,6 +40,7 @@ const RULES: Record<GameId, { title: string; body: string[] }> = {
     body: [
       '4 players, 52 cards, 13 each. No trump. Avoid points: each heart is 1 point, the Queen of spades is 13.',
       'Before each hand, pass 3 cards: left, then right, then across, then no pass (repeating).',
+      'Option (on by default): the Q♠ may only be passed together with another spade. If you have no other spade, you must keep the Q♠.',
       'The 2 of clubs leads the first trick. No points may be played on the first trick unless you have nothing else.',
       'Hearts cannot be led until a heart has been played (hearts are “broken”), unless you only have hearts.',
       'The Queen of spades cannot be thrown on another suit until hearts are broken, unless you have nothing else (lobby option, on by default). You can always play it to follow spades.',

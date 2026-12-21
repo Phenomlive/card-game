@@ -7,6 +7,42 @@ function base(over: Partial<HeartsState>): HeartsState {
   return { ...s, phase: 'play', firstTrick: false, ...over };
 }
 
+describe('hearts: passing the Q♠', () => {
+  const passState = (hand: string[], opts = {}) => {
+    const s = E.init({ ...E.defaultOptions, ...opts }, 4);
+    return { ...s, phase: 'pass' as const, passes: [null, null, null, null], hands: [hand, ...s.hands.slice(1)] };
+  };
+  const hand = ['S12', 'S3', 'H14', 'D13', 'C2', 'C5', 'C9', 'D4', 'D7', 'H2', 'H5', 'C11', 'D12'];
+
+  it('the Q♠ must go with another spade, if you have one', () => {
+    const s = passState(hand);
+    const bad = E.apply(s, 0, { type: 'pass', cards: ['S12', 'H14', 'D13'] });
+    expect('error' in bad && bad.error).toMatch(/another spade/);
+    expect('state' in E.apply(s, 0, { type: 'pass', cards: ['S12', 'S3', 'H14'] })).toBe(true);
+    expect('state' in E.apply(s, 0, { type: 'pass', cards: ['H14', 'D13', 'C11'] })).toBe(true); // keeping it is fine
+  });
+
+  it('with no other spade, the Q♠ cannot be passed', () => {
+    const s = passState(hand.map(c => (c === 'S3' ? 'C3' : c)));
+    const r = E.apply(s, 0, { type: 'pass', cards: ['S12', 'H14', 'D13'] });
+    expect('error' in r && r.error).toMatch(/keep it/);
+  });
+
+  it('the rule can be switched off', () => {
+    const s = passState(hand, { queenPassWithSpade: false });
+    expect('state' in E.apply(s, 0, { type: 'pass', cards: ['S12', 'H14', 'D13'] })).toBe(true);
+  });
+
+  it('bots follow the rule', () => {
+    for (const h of [hand, hand.map(c => (c === 'S3' ? 'C3' : c))]) {
+      const s = passState(h);
+      const v = E.viewFor(s, 0, ['A', 'B', 'C', 'D']);
+      const a = E.botAct(v, () => 0.5);
+      expect('state' in E.apply(s, 0, a)).toBe(true);
+    }
+  });
+});
+
 describe('hearts rules', () => {
   it('announces who broke hearts', () => {
     const s = base({ hands: [['C5'], ['H3', 'S2'], [], []], turn: 1, trick: [{ seat: 0, card: 'C9' }], heartsBroken: false, brokenBy: null });

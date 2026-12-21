@@ -10,6 +10,8 @@ export interface HeartsOptions {
   passing: boolean;
   /** Q♠ can't be thrown on another suit until hearts are broken. */
   queenAfterBroken: boolean;
+  /** Passing the Q♠ needs another spade to go with it (no other spade: keep the queen). */
+  queenPassWithSpade: boolean;
   botLevel: BotLevel;
 }
 
@@ -44,6 +46,8 @@ export interface HeartsView extends BaseView {
   heartsBroken: boolean;
   received: Card[];
   livePoints: number[];
+  /** The Q♠ may only be passed together with another spade. */
+  queenPassWithSpade: boolean;
 }
 
 const strength = (c: Card) => rankOf(c);
@@ -56,6 +60,15 @@ export function passDir(round: number, opts: HeartsOptions): PassDir {
   return (['left', 'right', 'across', 'none'] as PassDir[])[round % 4];
 }
 const PASS_OFFSET: Record<PassDir, number> = { left: 1, right: 3, across: 2, none: 0 };
+
+/** Why a choice of 3 cards to pass breaks the rules, or null if it is fine. */
+export function passProblem(cards: Card[], hand: Card[], o: HeartsOptions): string | null {
+  if (!o.queenPassWithSpade || !cards.includes('S12')) return null;
+  if (cards.some(c => c !== 'S12' && suitOf(c) === 'S')) return null;
+  return hand.some(c => c !== 'S12' && suitOf(c) === 'S')
+    ? 'If you pass the Q♠, pass another spade with it'
+    : 'You can’t pass the Q♠ without another spade, so keep it';
+}
 
 export function cardPoints(cards: Card[], o: HeartsOptions): number {
   let p = 0;
@@ -139,10 +152,11 @@ function scoreRound(s: HeartsState): HeartsState {
 export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = {
   id: 'hearts',
   name: 'Hearts',
-  defaultOptions: { targetScore: 100, jackOfDiamonds: false, passing: true, queenAfterBroken: true, botLevel: 'normal' },
+  defaultOptions: { targetScore: 100, jackOfDiamonds: false, passing: true, queenAfterBroken: true, queenPassWithSpade: true, botLevel: 'normal' },
   optionFields: [
     { key: 'targetScore', label: 'Game ends at', type: 'number', min: 25, max: 500, step: 25, group: 'Game', help: 'When someone reaches this, the lowest score wins' },
     { key: 'passing', label: 'Pass 3 cards before each hand', type: 'bool', group: 'Game', help: 'Left, right, across, then hold' },
+    { key: 'queenPassWithSpade', label: 'Q♠ can only be passed with another spade', type: 'bool', group: 'Game', help: 'With no other spade to send along, you keep the Q♠', showIf: { key: 'passing', is: true } },
     { key: 'queenAfterBroken', label: 'Q♠ can’t be discarded until hearts are broken', type: 'bool', group: 'Rules', help: 'When you can’t follow suit, you may only throw the Q♠ once a heart has been played' },
     { key: 'jackOfDiamonds', label: 'Jack of Diamonds counts −10', type: 'bool', group: 'Rules' },
     BOT_LEVEL_FIELD,
@@ -164,6 +178,8 @@ export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = 
       const cards: Card[] = a.cards;
       if (!Array.isArray(cards) || cards.length !== 3 || new Set(cards).size !== 3 || !cards.every(c => s.hands[seat].includes(c)))
         return { error: 'Choose exactly 3 cards from your hand' };
+      const problem = passProblem(cards, s.hands[seat], s.opts);
+      if (problem) return { error: problem };
       const passes = s.passes.slice();
       passes[seat] = cards;
       let next: HeartsState = { ...s, passes };
@@ -222,7 +238,9 @@ export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = 
     const live = s.taken.map(t => cardPoints(t, s.opts));
     let prompt: Prompt | null = null;
     if (s.phase === 'pass' && !s.passes[seat])
-      prompt = { title: `Choose 3 cards to pass ${dir}`, buttons: [], select: { count: 3, label: `Pass ${dir}`, actionType: 'pass' } };
+      prompt = {
+        title: `Choose 3 cards to pass ${dir}` + (s.opts.queenPassWithSpade && s.hands[seat].includes('S12') ? ' (the Q♠ may only go with another spade)' : ''),
+        buttons: [], select: { count: 3, label: `Pass ${dir}`, actionType: 'pass' } };
     const nm = (i: number) => names[i] ?? `Seat ${i + 1}`;
     let status = '';
     if (s.phase === 'pass') status = s.passes[seat] ? 'Waiting for others to pass…' : `Pass 3 cards ${dir}`;
@@ -282,6 +300,7 @@ export const heartsEngine: GameEngine<HeartsState, HeartsOptions, HeartsView> = 
       heartsBroken: s.heartsBroken,
       received: s.phase === 'play' && s.tricksWon.every(t => t === 0) ? s.received[seat] ?? [] : [],
       livePoints: live,
+      queenPassWithSpade: !!s.opts.queenPassWithSpade,
       played: [...(s.played ?? []), ...s.trick.map(p => p.card)],
       splash:
         s.heartsBroken && s.brokenBy != null

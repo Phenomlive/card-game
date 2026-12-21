@@ -20,7 +20,20 @@ const DECK = makeDeck(FULL_RANKS);
 
 export function heartsBot(v: HeartsView, rand: () => number, level: BotLevel = 'normal'): Action {
   if (v.prompt?.select) {
-    const pick = v.hand.slice().sort((a, b) => danger(b, v.hand) - danger(a, v.hand)).slice(0, 3);
+    const ranked = v.hand.slice().sort((a, b) => danger(b, v.hand) - danger(a, v.hand));
+    let pick = ranked.slice(0, 3);
+    const isSpade = (c: Card) => suitOf(c) === 'S' && c !== 'S12';
+    if (v.queenPassWithSpade && pick.includes('S12') && !pick.some(isSpade)) {
+      const spades = ranked.filter(isSpade); // most dangerous first (A♠, K♠ ...)
+      if (spades.length) {
+        // Queen, the most dangerous other spade, and the most dangerous card left.
+        const third = ranked.find(c => c !== 'S12' && c !== spades[0])!;
+        pick = ['S12', spades[0], third];
+      } else {
+        // No other spade: the queen has to stay.
+        pick = ranked.filter(c => c !== 'S12').slice(0, 3);
+      }
+    }
     return { type: 'pass', cards: pick };
   }
   const legal = v.legal;
