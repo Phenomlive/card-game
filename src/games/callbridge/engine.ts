@@ -1,4 +1,4 @@
-import { Card, FULL_RANKS, SUITS, SUIT_SYMBOL, Suit, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
+import { Card, FULL_RANKS, SUITS, SUIT_SYMBOL, Suit, makeDeck, rankOf, shuffle, sortHand, suitOf, Seed, dealRng } from '../../core/cards';
 import { Play, trickWinner, wouldWin } from '../../core/trick';
 import { Action, BaseView, BotLevel, GameEngine, NEXT, Prompt, Scoreboard, Speech, withSpeech } from '../../core/types';
 import { BOT_LEVEL_FIELD } from '../../core/bots';
@@ -21,7 +21,7 @@ export interface CallBridgeOptions {
 
 export interface CallBridgeState {
   opts: CallBridgeOptions;
-  seed: number;
+  seed: Seed;
   dealNo: number;
   round: number;
   dealer: number;
@@ -38,6 +38,8 @@ export interface CallBridgeState {
   roundSummary: string[] | null;
   winner: number | null;
   winReason: string | null;
+  /** Seats sharing the top score at the end (a tie), if more than one. */
+  tied?: number[] | null;
   said?: Speech | null;
   /** Cards from finished tricks this hand (optional: rooms saved before it existed lack it). */
   played?: Card[];
@@ -58,7 +60,7 @@ function deal(s: CallBridgeState): CallBridgeState {
   let dealNo = s.dealNo;
   let hands: Card[][];
   for (;;) {
-    const deck = shuffle(makeDeck(FULL_RANKS), mulberry32(deriveSeed(s.seed, dealNo++)));
+    const deck = shuffle(makeDeck(FULL_RANKS), dealRng(s.seed, dealNo++));
     hands = [0, 1, 2, 3].map(i => deck.slice(i * 13, i * 13 + 13));
     if (!s.opts.redealWeak || !hands.some(isWeak) || dealNo - s.dealNo > 50) break;
   }
@@ -117,14 +119,17 @@ function scoreRound(s: CallBridgeState): CallBridgeState {
   }
   const round = s.round + 1;
   const best = scores.indexOf(Math.max(...scores));
+  let tied: number[] | null = null;
   if (winner === null) {
     if (s.opts.targetScore > 0 ? Math.max(...scores) >= s.opts.targetScore * 10 : round >= s.opts.rounds) {
       winner = best;
       winReason = `wins with ${fmt(scores[best])} points`;
+      const top = scores.map((v, i) => (v === scores[best] ? i : -1)).filter(i => i >= 0);
+      if (top.length > 1) tied = top;
     }
   }
   return {
-    ...s, scores, round, history: [...s.history, pts], roundSummary: summary, winner, winReason,
+    ...s, scores, round, history: [...s.history, pts], roundSummary: summary, winner, winReason, tied,
     phase: winner !== null ? 'over' : 'roundDone',
   };
 }
@@ -141,7 +146,7 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
     { key: 'rounds', label: 'Number of hands', type: 'number', min: 1, max: 20, group: 'Game length', showIf: { key: 'targetScore', is: 0 } },
     { key: 'minCall', label: 'Minimum call', type: 'number', min: 1, max: 5, group: 'Calling' },
     { key: 'announceVoids', label: 'Announce void suits at the deal', type: 'bool', group: 'Calling', help: 'e.g. “♥ off” when you were dealt no hearts' },
-    { key: 'redealWeak', label: 'Redeal weak hands', type: 'bool', group: 'Calling', help: 'A hand with no spade or no picture card is redealt' },
+    { key: 'redealWeak', label: 'Redeal weak hands', type: 'bool', group: 'Calling', help: 'A hand with no spade, or no ace or picture card, is redealt' },
     { key: 'mustTrump', label: 'Must play a spade when void', type: 'bool', group: 'Playing' },
     { key: 'mustBeat', label: 'Must play a winning card if possible', type: 'bool', group: 'Playing' },
     { key: 'overtrickBonus', label: 'Extra tricks score +0.1 each', type: 'bool', group: 'Scoring' },
@@ -239,7 +244,11 @@ export const callBridgeEngine: GameEngine<CallBridgeState, CallBridgeOptions, Ca
       },
       roundSummary: s.roundSummary?.map(l => l.replace(/#(\d)/g, (_, d) => nm(Number(d)))) ?? null,
       over: s.phase === 'over',
-      result: s.winner !== null ? `${nm(s.winner)} ${s.winReason}` : null,
+      result: s.tied?.length
+        ? `${s.tied.map(nm).join(' and ')} tie with ${fmt(s.scores[s.tied[0]])} points!`
+        : s.winner !== null
+          ? `${nm(s.winner)} ${s.winReason}`
+          : null,
       lastTrick: s.lastTrick,
       calls: s.calls,
       tricks: s.tricks,

@@ -274,32 +274,67 @@ function OptionRow({ field, value, isDefault, disabled, onChange }: { field: Opt
         </select>
       </div>
     );
-  const step = field.step ?? 1;
-  const clamp = (n: number) => Math.max(field.min ?? -Infinity, Math.min(field.max ?? Infinity, n));
   return (
     <div className="opt-row">
       {text}
-      <div className="stepper">
-        <button aria-label={`Less ${field.label}`} disabled={disabled || value <= (field.min ?? -Infinity)} onClick={() => onChange(clamp(value - step))}>
-          −
-        </button>
-        <input
-          type="number"
-          value={value}
-          min={field.min}
-          max={field.max}
-          step={step}
-          disabled={disabled}
-          aria-label={field.label}
-          onChange={e => {
-            const n = Number(e.target.value);
-            if (!Number.isNaN(n)) onChange(clamp(n));
-          }}
-        />
-        <button aria-label={`More ${field.label}`} disabled={disabled || value >= (field.max ?? Infinity)} onClick={() => onChange(clamp(value + step))}>
-          +
-        </button>
-      </div>
+      <NumberStepper field={field} value={value} disabled={disabled} onChange={onChange} />
+    </div>
+  );
+}
+
+/**
+ * − [ value ] +. Typing is kept as typed and only applied when you leave the box or press Enter,
+ * rounded to the option's step and range (so "50" can be typed without passing through "5").
+ */
+function NumberStepper({ field, value, disabled, onChange }: { field: OptionField; value: number; disabled: boolean; onChange: (v: number) => void }) {
+  const step = field.step ?? 1;
+  const min = field.min ?? -Infinity;
+  const max = field.max ?? Infinity;
+  const fit = (n: number) => {
+    const base = Number.isFinite(min) ? min : 0;
+    return Math.max(min, Math.min(max, base + Math.round((n - base) / step) * step));
+  };
+  const [text, setText] = useState(String(value));
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (!editing) setText(String(value));
+  }, [value, editing]);
+  const commit = () => {
+    setEditing(false);
+    const n = Number(text);
+    if (text.trim() === '' || !Number.isFinite(n)) return setText(String(value));
+    const v = fit(n);
+    setText(String(v));
+    if (v !== value) onChange(v);
+  };
+  return (
+    <div className="stepper">
+      <button aria-label={`Less ${field.label}`} disabled={disabled || value <= min} onClick={() => onChange(fit(value - step))}>
+        −
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        value={text}
+        disabled={disabled}
+        aria-label={field.label}
+        onFocus={() => setEditing(true)}
+        onChange={e => {
+          setEditing(true);
+          setText(e.target.value.replace(/[^0-9]/g, ''));
+        }}
+        onBlur={commit}
+        onKeyDown={e => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Escape') {
+            setEditing(false);
+            setText(String(value));
+          }
+        }}
+      />
+      <button aria-label={`More ${field.label}`} disabled={disabled || value >= max} onClick={() => onChange(fit(value + step))}>
+        +
+      </button>
     </div>
   );
 }

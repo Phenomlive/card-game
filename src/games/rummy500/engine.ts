@@ -1,4 +1,4 @@
-import { Card, FULL_RANKS, cardLabel, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand } from '../../core/cards';
+import { Card, FULL_RANKS, cardLabel, makeDeck, rankOf, shuffle, sortHand, Seed, dealRng } from '../../core/cards';
 import { Action, BaseView, BotLevel, GameEngine, Scoreboard, Speech, Splash, withSpeech } from '../../core/types';
 import { BOT_LEVEL_FIELD } from '../../core/bots';
 import { cardPoints, handPoints, layOff, meldShape, useFor } from './melds';
@@ -28,7 +28,7 @@ export interface Meld {
 
 export interface RummyState {
   opts: RummyOptions;
-  seed: number;
+  seed: Seed;
   dealNo: number;
   round: number;
   dealer: number;
@@ -65,7 +65,7 @@ export function rummyDeck(n: number): Card[] {
 function deal(s: RummyState): RummyState {
   const n = playersOf(s.opts);
   const size = dealSize(n);
-  const deck = shuffle(rummyDeck(n), mulberry32(deriveSeed(s.seed, s.dealNo)));
+  const deck = shuffle(rummyDeck(n), dealRng(s.seed, s.dealNo));
   const hands = Array.from({ length: n }, (_, i) => deck.slice(i * size, i * size + size));
   const rest = deck.slice(n * size);
   return {
@@ -107,7 +107,10 @@ function scoreRound(s: RummyState): RummyState {
     ...delta.map((d, i) => `#${i}: melded ${melded[i]}, ${held[i] ? `${held[i]} left in hand` : 'nothing left in hand'} → ${d >= 0 ? '+' : ''}${d}`),
   ];
   const best = Math.max(...scores);
-  const over = best >= s.opts.target;
+  // Reaching the target ends the game, unless the top score is shared: then another hand settles it.
+  const tiedAtTop = scores.filter(x => x === best).length > 1;
+  const over = best >= s.opts.target && !tiedAtTop;
+  if (best >= s.opts.target && tiedAtTop) summary.push('The top score is tied, so another hand is played.');
   return {
     ...s, scores, history: [...s.history, delta], round: s.round + 1, roundSummary: summary, mustUse: null,
     phase: over ? 'over' : 'roundDone', winner: over ? scores.indexOf(best) : null,
@@ -154,7 +157,7 @@ function applyRummy(s: RummyState, seat: number, a: Action): { state: RummyState
       const cards: Card[] = Array.isArray(a.cards) ? a.cards : [];
       if (!cards.length || !cards.every(c => hand.includes(c))) return { error: 'Those cards are not in your hand' };
       const shape = meldShape(cards);
-      if (!shape) return { error: 'That is not a set (3–4 of a kind) or a run (3+ in a row of one suit)' };
+      if (!shape) return { error: 'That is not a set (3 or more of a kind) or a run (3+ in a row of one suit)' };
       const id = s.melds.length ? Math.max(...s.melds.map(m => m.id)) + 1 : 0;
       const meld: Meld = { id, kind: shape.kind, cards: shape.cards, lowAce: shape.lowAce, owners: shape.cards.map(() => seat), by: seat };
       return afterPutDown(s, seat, hand.filter(c => !cards.includes(c)), [...s.melds, meld]);
@@ -280,7 +283,7 @@ export const rummyEngine: GameEngine<RummyState, RummyOptions, RummyView> = {
       trickWinner: null,
       turn: s.phase === 'draw' || s.phase === 'meld' ? s.turn : null,
       sitOut: null,
-      seatInfo: seats.map(i => `Melded ${melded[i]} · ${s.hands[i].length} in hand`),
+      seatInfo: seats.map(i => `${s.hands[i].length} card${s.hands[i].length === 1 ? '' : 's'} · ${melded[i]} melded`),
       badges: [`Stock: ${s.stock.length}`],
       status,
       prompt: null,
@@ -299,6 +302,7 @@ export const rummyEngine: GameEngine<RummyState, RummyOptions, RummyView> = {
         stock: s.stock.length,
         discard: s.discard,
         melds: s.melds.map(m => ({ id: m.id, kind: m.kind, cards: m.cards, by: m.by })),
+        points: melded,
         stage: mine ? (s.phase as 'draw' | 'meld') : null,
         mustUse: mine ? s.mustUse : null,
         noDiscard: mine ? s.noDiscard ?? null : null,
@@ -311,4 +315,17 @@ export const rummyEngine: GameEngine<RummyState, RummyOptions, RummyView> = {
   },
 
   botAct: rummyBot,
+
+  fallback(s, seat) {
+    if (s.turn !== seat) return null;
+    if (s.phase === 'draw') return s.stock.length ? { type: 'drawStock' } : { type: 'endRound' };
+    if (s.phase !== 'meld') return null;
+    const hand = s.hands[seat];
+    if (s.mustUse) {
+      const u = useFor(s.mustUse, hand, s.melds);
+      if (u) return u.type === 'meld' ? { type: 'meld', cards: u.cards } : { type: 'layoff', meld: u.meld, cards: u.cards };
+    }
+    const card = hand.find(c => c !== s.noDiscard) ?? hand[0];
+    return card ? { type: 'discard', card } : null;
+  },
 };

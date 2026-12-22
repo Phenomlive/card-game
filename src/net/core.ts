@@ -50,15 +50,46 @@ export class RoomCore {
     private hooks: CoreHooks = {},
   ) {}
 
+  /** Set when a saved game couldn't be continued (e.g. saved by an older version): told to players as they come back. */
+  restoreProblem: string | null = null;
+
+  /**
+   * Bring back a saved room. If the saved game can't be read by this version of the code, the room
+   * goes back to its lobby (same people, same rules) instead of failing every time it loads.
+   */
   static restore(snap: RoomSnapshot, hooks: CoreHooks = {}): RoomCore {
-    const core = new RoomCore(snap.lobby, snap.owner, hooks);
+    const lobby = snap.lobby;
+    if (!Object.hasOwn(ENGINES, lobby.gameId)) lobby.gameId = 'callbridge';
+    lobby.options = sanitizeOptions(lobby.gameId, lobby.options);
+    const core = new RoomCore(lobby, snap.owner, hooks);
     // Nobody is connected until their socket is attached again.
     for (const s of core.lobby.seats) if (s.kind === 'human') s.connected = false;
-    if (snap.game && snap.lobby.started) {
-      core.runner = core.makeRunner();
-      core.runner.state = snap.game.state;
+    if (snap.game && lobby.started) {
+      try {
+        core.runner = core.makeRunner();
+        core.runner.state = snap.game.state;
+        core.checkGame();
+      } catch (e) {
+        console.error('Saved game could not be restored:', e);
+        core.runner?.stop();
+        core.runner = null;
+        core.lobby.started = false;
+        core.restoreProblem = 'The game was updated and this game couldn’t be continued, sorry. You’re back in the lobby: deal again to start a new one.';
+      }
     }
     return core;
+  }
+
+  /** Throws if the engine can't work with the current game state (every seat's view, its next step). */
+  private checkGame() {
+    const r = this.runner!;
+    const e = r.engine;
+    if (!r.state || typeof r.state !== 'object') throw new Error('no state');
+    const names = r.names();
+    e.isOver(r.state);
+    e.pending(r.state);
+    e.systemStep(r.state);
+    for (let i = 0; i < this.lobby.seats.length; i++) e.viewFor(r.state, i, names);
   }
 
   snapshot(): RoomSnapshot {
@@ -93,9 +124,15 @@ export class RoomCore {
       old.close();
     }
     let seat = this.seatOf(token);
+    let missed = 0;
     if (seat >= 0) {
       this.lobby.seats[seat].connected = true;
       this.lobby.seats[seat].name = name;
+      delete this.lobby.seats[seat].droppedAt;
+      if (this.runner) {
+        missed = this.runner.standIn[seat] ?? 0;
+        this.runner.standIn[seat] = 0;
+      }
       const grace = this.graceTimers.get(token);
       if (grace) clearTimeout(grace);
       this.graceTimers.delete(token);
@@ -108,6 +145,8 @@ export class RoomCore {
     }
     this.conns.set(token, sink);
     sink.send({ t: 'welcome', seat });
+    if (this.restoreProblem && !this.lobby.started) sink.send({ t: 'error', msg: this.restoreProblem });
+    if (missed > 0) sink.send({ t: 'info', msg: `While you were away, a bot made ${missed} move${missed === 1 ? '' : 's'} for you.` });
     this.runner?.seatsChanged();
     this.emitLobby();
   }
@@ -125,6 +164,7 @@ export class RoomCore {
     const seat = this.seatOf(token);
     if (seat < 0) return;
     this.lobby.seats[seat].connected = false;
+    this.lobby.seats[seat].droppedAt = Date.now();
     if (!this.lobby.started) {
       const grace = this.hooks.lobbyGraceMs ?? 0;
       if (grace > 0) this.graceTimers.set(token, setTimeout(() => this.freeIfGone(token), grace));
@@ -205,8 +245,17 @@ export class RoomCore {
 
   setGame(token: string, id: GameId, opts?: any) {
     if (this.lobby.started || !this.isOwner(token) || !Object.hasOwn(ENGINES, id)) return;
+    const options = sanitizeOptions(id, opts ?? this.hooks.optionsFor?.(id) ?? {});
+    // A game with fewer seats than the people already sitting down can't be chosen.
+    const humans = this.lobby.seats.filter(s => s.kind === 'human').length;
+    const most = maxSeats(id);
+    if (humans > most) {
+      this.conns.get(token)?.send({ t: 'error', msg: `There are ${humans} people here: ${ENGINES[id].name} is for ${most} at most.` });
+      this.emitLobby();
+      return;
+    }
     this.lobby.gameId = id;
-    this.lobby.options = sanitizeOptions(id, opts ?? this.hooks.optionsFor?.(id) ?? {});
+    this.lobby.options = options;
     this.fitSeats();
     this.settingsChanged();
   }
@@ -267,6 +316,13 @@ export class RoomCore {
 
   start(token: string) {
     if (this.lobby.started || !this.isOwner(token)) return;
+    if (this.lobby.seats.length !== seatCount(this.lobby.gameId, this.lobby.options)) {
+      this.fitSeats();
+      if (this.lobby.seats.length !== seatCount(this.lobby.gameId, this.lobby.options)) {
+        this.conns.get(token)?.send({ t: 'error', msg: 'The seats don’t match this game. Change the game or the number of players.' });
+        return this.emitLobby();
+      }
+    }
     // Fill open seats one at a time, so each bot gets a different name.
     for (let i = 0; i < this.lobby.seats.length; i++) {
       if (this.lobby.seats[i].kind === 'open') this.lobby.seats[i] = { kind: 'bot', name: this.freeBotName() };
@@ -392,7 +448,13 @@ export function sanitizeOptions(id: GameId, opts: any): any {
     if (f.type === 'bool') out[f.key] = !!v;
     else if (f.type === 'number') {
       const n = Number(v);
-      if (Number.isFinite(n)) out[f.key] = Math.max(f.min ?? -Infinity, Math.min(f.max ?? Infinity, n));
+      if (Number.isFinite(n)) {
+        // Whole steps only (e.g. a minimum call of 1.5 would freeze the game).
+        const step = f.step ?? 1;
+        const base = f.min ?? 0;
+        const stepped = base + Math.round((n - base) / step) * step;
+        out[f.key] = Math.max(f.min ?? -Infinity, Math.min(f.max ?? Infinity, stepped));
+      }
     } else {
       const choice = f.choices?.find(c => String(c.value) === String(v));
       if (choice) out[f.key] = choice.value;
@@ -405,7 +467,24 @@ function cleanSeconds(sec: number) {
   return Number.isFinite(sec) ? Math.max(0, Math.min(300, Math.floor(sec))) : 0;
 }
 
-function cleanName(n: unknown) {
-  const s = String(n ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 20);
-  return s || 'Player';
+/**
+ * A player's name as shown to everyone: no control, zero-width or text-direction characters, no fake
+ * " (away)" / " (bot)" endings (the table uses those), at most 20 characters.
+ */
+export function cleanName(n: unknown) {
+  let s = (typeof n === 'string' ? n : '').normalize('NFC');
+  s = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+  for (;;) {
+    const t = s.replace(/\s*\((away|bot)\)\s*$/i, '').trim();
+    if (t === s) break;
+    s = t;
+  }
+  return s.slice(0, 20).trim() || 'Player';
+}
+
+/** The most seats a game can have (its players option, or 4). */
+function maxSeats(id: GameId): number {
+  const f = ENGINES[id].optionFields.find(x => x.key === 'players');
+  if (!f) return seatCount(id, {});
+  return Math.max(...(f.choices?.map(c => Number(c.value)) ?? [f.max ?? 4]));
 }

@@ -82,6 +82,29 @@ export function Table() {
     setPick(null);
   }, [rKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // During an online game, ask before the page is closed or reloaded: your seat would go to a bot
+  // (and a peer-to-peer host's tab runs the whole game). Games against bots are saved, so no need there.
+  const guardUnload = !!view && !view.over && !!room && room.role !== 'local';
+  useEffect(() => {
+    if (!guardUnload) return;
+    const ask = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    addEventListener('beforeunload', ask);
+    return () => removeEventListener('beforeunload', ask);
+  }, [guardUnload]);
+
+  // When opponents scroll sideways (rummy on a phone), keep the player on turn in view.
+  const oppRowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = oppRowRef.current;
+    const active = row?.querySelector<HTMLElement>('.seat.active');
+    if (row && active && row.scrollWidth > row.clientWidth) {
+      row.scrollTo({ left: active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2, behavior: 'smooth' });
+    }
+  }, [view?.turn]);
+
   if (!view || !room) return null;
   const me = view.seat;
   const nSeats = view.handCounts.length;
@@ -226,7 +249,8 @@ export function Table() {
           <button onClick={() => setShowRules(true)}>Rules</button>
           <button
             onClick={() => {
-              if (confirm(room.role === 'host' ? 'Leave and close the room for everyone?' : 'Leave the game?')) leave();
+              const msg = room.role === 'host' ? 'Leave and close the room for everyone?' : room.role === 'local' ? 'Leave the game? It stays saved: you can resume it from the home screen.' : 'Leave the game? A bot will take your seat.';
+              if (confirm(msg)) leave();
             }}
           >
             Leave
@@ -250,7 +274,7 @@ export function Table() {
         )}
         {rowLayout ? (
           <>
-            <div className="opp-row">{Array.from({ length: nSeats - 1 }, (_, k) => seatBox((me + 1 + k) % nSeats, true))}</div>
+            <div className="opp-row" ref={oppRowRef}>{Array.from({ length: nSeats - 1 }, (_, k) => seatBox((me + 1 + k) % nSeats, true))}</div>
             {seatBox(me)}
           </>
         ) : (
@@ -581,7 +605,7 @@ function PokerBoard({ p }: { p: PokerTableView }) {
 
 /** Poker: Fold, Check/Call, and a raise with a slider and quick sizes. */
 function BetBar({ p, act }: { p: PokerTableView; act: (a: Action) => void }) {
-  const canRaise = p.maxRaiseTo > Math.max(...p.bets);
+  const canRaise = p.canRaise;
   const bet = Math.max(...p.bets);
   const [to, setTo] = useState(Math.min(p.maxRaiseTo, p.minRaiseTo));
   const clamp = (n: number) => Math.round(Math.max(Math.min(p.minRaiseTo, p.maxRaiseTo), Math.min(p.maxRaiseTo, n)));
@@ -589,10 +613,19 @@ function BetBar({ p, act }: { p: PokerTableView; act: (a: Action) => void }) {
   const allIn = to >= p.maxRaiseTo;
   // A "pot" raise: call, then raise by the pot after the call.
   const potTo = bet + p.pot + p.toCall;
+  // You can always fold; when checking costs nothing, a second tap confirms it.
+  const [confirmFold, setConfirmFold] = useState(false);
+  const fold = () => {
+    if (p.canCheck && !confirmFold) setConfirmFold(true);
+    else act({ type: 'fold' });
+  };
   return (
     <div className="prompt betbar">
+      {confirmFold && <div className="prompt-title fold-warn">Checking is free. Tap Fold again to give up the hand anyway.</div>}
       <div className="prompt-buttons">
-        {!p.canCheck && <button onClick={() => act({ type: 'fold' })}>Fold</button>}
+        <button className={'fold' + (confirmFold ? ' confirm' : '')} onClick={fold}>
+          {confirmFold ? 'Fold anyway' : 'Fold'}
+        </button>
         {p.canCheck ? (
           <button className="primary" onClick={() => act({ type: 'check' })}>
             Check
@@ -634,53 +667,104 @@ function Mini({ card, className = '', onClick, title }: { card: Card; className?
   );
 }
 
-/** Rummy: the stock, the spread discard pile and every meld on the table. */
+/**
+ * Rummy: the piles on top (stock, and the discard pile spread out), then a "Melds on the table" area
+ * with one row per player who has put cards down: you first, then in turn order.
+ */
 function RummyBoard({ t, names, me, sel, pick, onStock, onDiscard, onMeld }: {
   t: RummyTableView; names: string[]; me: number; sel: Card[]; pick: number | null;
   onStock: () => void; onDiscard: (i: number) => void; onMeld: (id: number) => void;
 }) {
   const drawing = t.stage === 'draw';
   const melding = t.stage === 'meld';
+  const n = names.length || 1;
+  const order = Array.from({ length: n }, (_, k) => (me + k) % n);
+  const rows = order.map(seat => ({ seat, melds: t.melds.filter(m => m.by === seat) })).filter(r => r.melds.length > 0);
+  const nameOf = (seat: number) => (seat === me ? 'You' : names[seat]?.replace(/ \(away\)$/, '') ?? `Seat ${seat + 1}`);
+  const canLayOff = melding && sel.length > 0 && t.melds.some(m => layOff(m, sel));
+  // When the selected cards fit a meld, bring the first one that fits into view (the area scrolls on phones).
+  const boardRef = useRef<HTMLDivElement>(null);
+  const selKey = sel.join();
+  useEffect(() => {
+    boardRef.current?.querySelector<HTMLElement>('.rm-meld.fits')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [selKey]);
   return (
-    <div className="rummy-board">
+    <div className="rummy-board" ref={boardRef}>
       <div className="rm-piles">
-        <button className={'rm-stock' + (drawing && t.stock ? ' live' : '')} disabled={!drawing || !t.stock} onClick={onStock} title="Draw the top card of the stock">
-          {t.stock ? <CardView back /> : <div className="rm-empty">Empty</div>}
-          <span className="rm-count">{t.stock}</span>
-        </button>
-        <div className={'rm-discard' + (drawing ? ' live' : '')} aria-label="Discard pile">
-          {t.discard.length === 0 && <span className="rm-hint">Discard pile is empty</span>}
-          {t.discard.map((c, i) => {
-            const ok = drawing && t.takeable.includes(i);
-            const taking = pick !== null && i >= pick;
-            return (
-              <Mini
-                key={c}
-                card={c}
-                className={(ok ? 'takeable' : drawing ? 'locked' : '') + (taking ? ' taking' : '') + (i === t.discard.length - 1 ? ' top' : '')}
-                onClick={ok ? () => onDiscard(i) : undefined}
-                title={ok ? (i === t.discard.length - 1 ? 'Take this card' : `Take this and the ${t.discard.length - 1 - i} above it`) : undefined}
-              />
-            );
-          })}
+        <div className="rm-pile">
+          <div className="rm-label">Stock</div>
+          <button className={'rm-stock' + (drawing && t.stock ? ' live' : '')} disabled={!drawing || !t.stock} onClick={onStock} title="Draw the top card of the stock">
+            {t.stock ? <CardView back /> : <div className="rm-empty">Empty</div>}
+            <span className="rm-count">{t.stock}</span>
+          </button>
+        </div>
+        <div className="rm-pile rm-pile-discard">
+          <div className="rm-label">
+            Discard pile
+            <span className="rm-sub">{drawing && t.discard.length > 1 ? 'tap a card: you take it and every card to its right' : 'newest on the right'}</span>
+          </div>
+          <div className={'rm-discard' + (drawing ? ' live' : '')} aria-label="Discard pile">
+            {t.discard.length === 0 && <span className="rm-hint">Empty</span>}
+            {t.discard.map((c, i) => {
+              const ok = drawing && t.takeable.includes(i);
+              const taking = pick !== null && i >= pick;
+              return (
+                <Mini
+                  key={c}
+                  card={c}
+                  className={(ok ? 'takeable' : drawing ? 'locked' : '') + (taking ? ' taking' : '') + (i === t.discard.length - 1 ? ' top' : '')}
+                  onClick={ok ? () => onDiscard(i) : undefined}
+                  title={ok ? (i === t.discard.length - 1 ? 'Take this card' : `Take this and the ${t.discard.length - 1 - i} to its right`) : undefined}
+                />
+              );
+            })}
+          </div>
         </div>
       </div>
-      <div className="rm-melds">
-        {t.melds.length === 0 && <span className="rm-hint">No melds yet</span>}
-        {t.melds.map(m => {
-          const fits = melding && sel.length > 0 && !!layOff(m, sel);
-          return (
-            <div key={m.id} className={'rm-meld' + (fits ? ' fits' : '')} onClick={fits ? () => onMeld(m.id) : undefined} role={fits ? 'button' : undefined} title={fits ? 'Lay off the selected cards here' : undefined}>
-              <div className="rm-meld-cards">
-                {m.cards.map(c => (
-                  <Mini key={c} card={c} />
-                ))}
+
+      <section className={'rm-table' + (canLayOff ? ' laying' : '')} aria-label="Melds on the table">
+        <div className="rm-table-head">
+          <span className="rm-table-title">Melds on the table</span>
+          {canLayOff && <span className="rm-table-tip">Tap a glowing meld to add your selected cards</span>}
+        </div>
+        {rows.length === 0 ? (
+          <div className="rm-table-empty">
+            Nobody has laid anything down yet. Sets (3 or more of a kind) and runs (3 or more in a row of one suit) go here, and anyone can add cards to them.
+          </div>
+        ) : (
+          <div className="rm-rows">
+          {rows.map(r => (
+            <div key={r.seat} className={'rm-owner-row' + (r.seat === me ? ' me' : '')}>
+              <div className="rm-owner">
+                <b>{nameOf(r.seat)}</b>
+                <span>{t.points[r.seat] ?? 0} pts</span>
               </div>
-              <div className="rm-by">{m.by === me ? 'You' : names[m.by]?.replace(/ \(away\)$/, '')}</div>
+              <div className="rm-owner-melds">
+                {r.melds.map(m => {
+                  const fits = melding && sel.length > 0 && !!layOff(m, sel);
+                  return (
+                    <div
+                      key={m.id}
+                      className={'rm-meld' + (fits ? ' fits' : '')}
+                      onClick={fits ? () => onMeld(m.id) : undefined}
+                      role={fits ? 'button' : undefined}
+                      title={fits ? 'Lay off the selected cards here' : m.kind === 'set' ? 'A set: same rank' : 'A run: in a row, one suit'}
+                    >
+                      <span className={'rm-kind ' + m.kind}>{m.kind === 'set' ? 'Set' : 'Run'}</span>
+                      <div className="rm-meld-cards">
+                        {m.cards.map(c => (
+                          <Mini key={c} card={c} />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          );
-        })}
-      </div>
+          ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
@@ -717,11 +801,30 @@ function RummyControls({ t, sel, pick, act, clear }: { t: RummyTableView; sel: C
   const fitsSomewhere = sel.length > 0 && t.melds.some(m => layOff(m, sel));
   let title = t.mustUse ? `Use the ${cardLabel(t.mustUse)} you took: meld it or lay it off` : 'Select cards to meld or lay off, then select one to discard';
   if (sel.length && fitsSomewhere) title = 'Tap a glowing meld to lay off the selected cards';
+  // What the selected cards make, so you know before pressing anything.
+  const verdict = shape
+    ? { ok: true, text: shape.kind === 'set' ? 'a set ✓' : 'a run ✓' }
+    : fitsSomewhere
+      ? { ok: true, text: 'fits a meld on the table ✓' }
+      : sel.length === 1
+        ? { ok: false, text: canDiscard ? 'ready to discard' : t.mustUse ? 'meld the card you took first' : 'you can’t discard this one now' }
+        : { ok: false, text: 'not a set or run yet' };
   return (
     <div className="prompt">
       <div className="prompt-title">
         <SuitText text={title} />
       </div>
+      {sel.length > 0 && (
+        <div className="rm-selection">
+          <span className="rm-sel-label">Selected</span>
+          <span className="rm-sel-cards">
+            {sel.map(c => (
+              <Mini key={c} card={c} />
+            ))}
+          </span>
+          <span className={'rm-verdict' + (verdict.ok ? ' ok' : '')}>{verdict.text}</span>
+        </div>
+      )}
       <div className="prompt-buttons">
         <button className="primary" disabled={!shape} onClick={() => act({ type: 'meld', cards: sel })}>
           Meld{shape ? ` (${shape.kind})` : ''}

@@ -1,4 +1,4 @@
-import { Card, FULL_RANKS, SUIT_NAME, SUIT_SYMBOL, Suit, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
+import { Card, FULL_RANKS, SUIT_NAME, SUIT_SYMBOL, Suit, makeDeck, rankOf, shuffle, sortHand, suitOf, Seed, dealRng } from '../../core/cards';
 import { Play, trickWinner } from '../../core/trick';
 import { Action, AuctionView, BaseView, BotLevel, GameEngine, NEXT, Prompt, Scoreboard, Speech, Splash, teamName, withSpeech } from '../../core/types';
 import { BOT_LEVEL_FIELD } from '../../core/bots';
@@ -31,7 +31,7 @@ export interface BridgeOptions {
 
 export interface BridgeState {
   opts: BridgeOptions;
-  seed: number;
+  seed: Seed;
   dealNo: number;      // shuffles so far (passed-out deals included)
   dealIndex: number;   // deals played to the end (sets vulnerability in Chicago)
   dealer: number;
@@ -204,7 +204,7 @@ export function vulnerability(s: BridgeState): [boolean, boolean] {
 // ---------- dealing and play ----------
 
 function deal(s: BridgeState): BridgeState {
-  const deck = shuffle(makeDeck(FULL_RANKS), mulberry32(deriveSeed(s.seed, s.dealNo)));
+  const deck = shuffle(makeDeck(FULL_RANKS), dealRng(s.seed, s.dealNo));
   const hands = [0, 1, 2, 3].map(i => deck.slice(i * 13, i * 13 + 13));
   return {
     ...s, dealNo: s.dealNo + 1, vul: vulnerability(s), hands, dealt: hands, phase: 'auction', calls: [], contract: null, turn: s.dealer,
@@ -330,7 +330,8 @@ function applyBridge(s: BridgeState, seat: number, a: Action): { state: BridgeSt
 }
 
 function speechFor(a: Action): string | null {
-  if (a.type === 'bid') return `${a.level}${strainSymbol(a.strain)}`;
+  // Only used once the bid is accepted, so level and strain are valid; rebuild the text from them.
+  if (a.type === 'bid') return `${Number(a.level)}${strainSymbol(a.strain as Strain)}`;
   if (a.type === 'pass') return 'Pass';
   if (a.type === 'double') return 'Double!';
   if (a.type === 'redouble') return 'Redouble!';

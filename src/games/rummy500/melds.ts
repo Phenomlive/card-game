@@ -44,29 +44,51 @@ export function layOff(meld: { kind: 'set' | 'run'; cards: Card[] }, cards: Card
 export type Use = { type: 'meld'; cards: Card[] } | { type: 'layoff'; meld: number; cards: Card[] };
 
 /**
- * Find a use for `card`: lay it off (alone, or with the cards that bridge the gap), or meld it in a
- * set or run from the pool. Null when it can't be put down.
+ * The smallest way to put `card` down from `pool` (which includes it): lay it off alone, lay it off
+ * with the few cards that bridge the gap to a run, or meld it in a set or a 3-card run. Every use
+ * returned contains `card` itself (with two decks its twin, e.g. 'H6b' for 'H6', never stands in).
+ * Null when it can't be put down.
  */
 export function useFor(card: Card, pool: Card[], melds: { id: number; kind: 'set' | 'run'; cards: Card[] }[]): Use | null {
   const others = pool.filter(c => c !== card);
-  for (const m of melds) {
-    if (layOff(m, [card])) return { type: 'layoff', meld: m.id, cards: [card] };
-  }
-  // A run extended through cards from the pool, e.g. 8♥ and 9♥ onto 5-6-7♥.
-  for (const m of melds) {
-    if (m.kind !== 'run' || suitOf(m.cards[0]) !== suitOf(card)) continue;
-    const chain = runChain(card, [...others.filter(c => suitOf(c) === suitOf(card)), ...m.cards]);
-    if (chain && m.cards.some(c => chain.includes(c))) {
-      const add = chain.filter(c => !m.cards.includes(c));
-      if (layOff(m, add)) return { type: 'layoff', meld: m.id, cards: add };
+  const uses: Use[] = [];
+  for (const m of melds) if (layOff(m, [card])) uses.push({ type: 'layoff', meld: m.id, cards: [card] });
+  if (uses.length) return uses[0];
+
+  const su = suitOf(card);
+  const sameSuit = others.filter(c => suitOf(c) === su);
+  for (const low of [false, true]) {
+    const v = (c: Card) => (low && rankOf(c) === 14 ? 1 : rankOf(c));
+    const at = (x: number) => sameSuit.find(c => v(c) === x);
+    const vc = v(card);
+    // Bridge the gap to a run on the table, e.g. 8♥ (from the hand) and 9♥ onto 5-6-7♥.
+    for (const m of melds) {
+      if (m.kind !== 'run' || suitOf(m.cards[0]) !== su) continue;
+      const vals = m.cards.map(v);
+      const lo = Math.min(...vals);
+      const hi = Math.max(...vals);
+      if (hi - lo + 1 !== vals.length) continue; // the meld reads differently with the ace this way round
+      const gap = vc > hi ? range(hi + 1, vc - 1) : vc < lo ? range(vc + 1, lo - 1) : null;
+      if (!gap) continue;
+      const fill = gap.map(at);
+      if (fill.every(Boolean)) {
+        const add = [...(fill as Card[]), card];
+        if (layOff(m, add)) uses.push({ type: 'layoff', meld: m.id, cards: add });
+      }
+    }
+    // A new run of exactly three around the card.
+    for (const start of [vc - 2, vc - 1, vc]) {
+      const cards = [start, start + 1, start + 2].map(x => (x === vc ? card : at(x)));
+      if (cards.every(Boolean) && meldShape(cards as Card[])) uses.push({ type: 'meld', cards: cards as Card[] });
     }
   }
   const same = others.filter(c => rankOf(c) === rankOf(card));
-  if (same.length >= 2) return { type: 'meld', cards: [card, ...same.slice(0, 2)] };
-  const chain = runChain(card, others.filter(c => suitOf(c) === suitOf(card)));
-  if (chain && chain.length >= 3) return { type: 'meld', cards: chain };
-  return null;
+  if (same.length >= 2) uses.push({ type: 'meld', cards: [card, same[0], same[1]] });
+  if (!uses.length) return null;
+  return uses.reduce((a, b) => (b.cards.length < a.cards.length ? b : a));
 }
+
+const range = (a: number, b: number) => (a > b ? [] : Array.from({ length: b - a + 1 }, (_, i) => a + i));
 
 /** The longest unbroken run through `card` from `cards` of its suit (ace high or low), or null. */
 function runChain(card: Card, cards: Card[]): Card[] | null {
@@ -74,7 +96,8 @@ function runChain(card: Card, cards: Card[]): Card[] | null {
   for (const low of [false, true]) {
     const v = (c: Card) => (low && rankOf(c) === 14 ? 1 : rankOf(c));
     const byV = new Map<number, Card>();
-    for (const c of [card, ...cards]) byV.set(v(c), c);
+    // The card itself goes in last, so a twin from the second deck can't take its place.
+    for (const c of [...cards, card]) byV.set(v(c), c);
     let lo = v(card), hi = v(card);
     while (byV.has(lo - 1)) lo--;
     while (byV.has(hi + 1)) hi++;

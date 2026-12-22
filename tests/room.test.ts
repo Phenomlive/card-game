@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RoomCore, Sink, newLobby, sanitizeOptions } from '../src/net/core';
+import { RoomCore, Sink, cleanName, newLobby, sanitizeOptions } from '../src/net/core';
+import { AWAY_GRACE, GameRunner, SeatSlot } from '../src/session/runner';
 import { HostMsg, LobbyState } from '../src/net/protocol';
 import { ENGINES } from '../src/games';
 
@@ -20,7 +21,7 @@ function player(id: string) {
 const lastLobby = (p: { got: HostMsg[] }) => [...p.got].reverse().find(m => m.t === 'lobby') as Extract<HostMsg, { t: 'lobby' }>;
 const lastView = (p: { got: HostMsg[] }) => [...p.got].reverse().find(m => m.t === 'view') as Extract<HostMsg, { t: 'view' }>;
 
-function serverRoom(game: 'callbridge' | 'hearts' | 'twentynine' = 'callbridge') {
+function serverRoom(game: 'callbridge' | 'hearts' | 'twentynine' | 'rummy500' = 'callbridge') {
   return new RoomCore(newLobby(game, {}, 0, true, 'ABCDE'), 'tokA', { lobbyGraceMs: 30_000 });
 }
 
@@ -230,5 +231,84 @@ describe('room core (shared by the browser host and the server)', () => {
     core.start('me');
     expect(lastView(me).view!.seat).toBe(0);
     core.closeAll('');
+  });
+});
+
+describe('room: protections added after the review', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('won’t switch to a game with fewer seats than the people sitting down', () => {
+    const core = serverRoom();
+    const ps = ['a', 'b', 'c', 'd', 'e'].map(k => player(k));
+    core.hello('tokA', 'Asha', ps[0]);
+    core.message('tokA', { t: 'game', id: 'rummy500' });
+    core.message('tokA', { t: 'options', opts: { players: 5 } });
+    ['B', 'C', 'D', 'E'].forEach((k, i) => core.hello('tok' + k, k, ps[i + 1]));
+    expect(core.lobby.seats.filter(s => s.kind === 'human').length).toBe(5);
+    core.message('tokA', { t: 'game', id: 'hearts' });
+    expect(core.lobby.gameId).toBe('rummy500');
+    expect(core.lobby.seats.length).toBe(5);
+    expect(ps[0].got.some(m => m.t === 'error' && /5 people/.test(m.msg))).toBe(true);
+    core.closeAll('');
+  });
+
+  it('options are rounded to whole steps; names are cleaned', () => {
+    expect(sanitizeOptions('callbridge', { minCall: 1.5 }).minCall).toBe(2);
+    expect(sanitizeOptions('twentynine', { minBid: 16.4 }).minBid).toBe(16);
+    expect(cleanName('Mitu (away)')).toBe('Mitu');
+    expect(cleanName('Ri\u200bfi (bot) (away)')).toBe('Rifi');
+    expect(cleanName({ toString: 0 })).toBe('Player');
+    expect(cleanName('   ')).toBe('Player');
+  });
+
+  it('a saved game this version can’t read goes back to the lobby instead of breaking the room', () => {
+    const core = serverRoom('hearts');
+    core.hello('tokA', 'Asha', player('a1'));
+    core.start('tokA');
+    const snap = structuredClone(core.snapshot());
+    core.closeAll('');
+    snap.game!.state = { phase: 'play', nonsense: true }; // what an old, incompatible save looks like to new code
+    const back = RoomCore.restore(snap);
+    expect(back.lobby.started).toBe(false);
+    expect(back.runner).toBeNull();
+    const a = player('a2');
+    back.hello('tokA', 'Asha', a);
+    expect(a.got.some(m => m.t === 'error' && /couldn’t be continued/.test(m.msg))).toBe(true);
+    back.closeAll('');
+  });
+
+  it('a dropped player gets a grace period, then a bot plays; they hear about it when back', () => {
+    const core = serverRoom('hearts');
+    const a = player('a1');
+    const b = player('b1');
+    core.hello('tokA', 'Asha', a);
+    core.hello('tokB', 'Bilal', b);
+    core.start('tokA');
+    // Hearts starts with everyone passing: Bilal drops before passing.
+    core.drop('tokB', 'b1');
+    vi.advanceTimersByTime(AWAY_GRACE - 2000);
+    expect(core.runner!.state.passes[1]).toBeNull(); // still waiting for Bilal
+    vi.advanceTimersByTime(4000);
+    expect(core.runner!.standIn[1]).toBeGreaterThan(0);
+    const b2 = player('b2');
+    core.hello('tokB', 'Bilal', b2);
+    expect(b2.got.some(m => m.t === 'info' && /bot made/.test(m.msg))).toBe(true);
+    core.closeAll('');
+  });
+
+  it('when a bot’s move is refused, the game’s fallback keeps the table going', () => {
+    const broken = { ...ENGINES.holdem, botAct: () => ({ type: 'nonsense' }) };
+    const seats: SeatSlot[] = [{ kind: 'human', name: 'Me', connected: true }, ...[1, 2, 3].map(i => ({ kind: 'bot' as const, name: 'B' + i }))];
+    const r = new GameRunner(broken, { ...broken.defaultOptions, players: 4 }, seats, () => {}, 0, 3);
+    r.schedule();
+    const start = r.state.handNo;
+    // Seat 0 (human) acts first? Make every human move a check/call so only bots decide the rest.
+    for (let i = 0; i < 400 && r.state.handNo === start; i++) {
+      if (ENGINES.holdem.pending(r.state)[0] === 0) r.act(0, broken.fallback!(r.state, 0)!);
+      vi.advanceTimersByTime(1500);
+    }
+    expect(r.state.handNo).toBeGreaterThan(start);
+    r.stop();
   });
 });

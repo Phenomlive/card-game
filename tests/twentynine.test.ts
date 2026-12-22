@@ -183,3 +183,28 @@ describe('29 simulations', () => {
     }
   });
 });
+
+describe('29: the contract stays secret from the other players', () => {
+  it('during the double phase, opponents and partner see the same thing whatever the bidder chose', () => {
+    const names = ['A', 'B', 'C', 'D'];
+    let s = E.init(E.defaultOptions, 21);
+    for (let i = 0; i < 50 && s.phase === 'bid'; i++) {
+      const seat = E.pending(s)[0];
+      const r = E.apply(s, seat, E.botAct(E.viewFor(s, seat, names), () => 0.5));
+      if ('error' in r) throw new Error(r.error);
+      s = r.state;
+    }
+    expect(s.phase).toBe('trump');
+    const bidder = s.bidder;
+    const seen = (choice: string) => {
+      const r = E.apply(s, bidder, { type: 'trump', choice });
+      if ('error' in r) throw new Error(r.error);
+      return [1, 2, 3].map(k => {
+        const v = E.viewFor(r.state, (bidder + k) % 4, names);
+        return JSON.stringify({ trump: v.trump, kind: (v as any).kind, badges: v.badges, status: v.status });
+      });
+    };
+    const base = seen('H');
+    for (const choice of ['S', 'D', 'C', 'nt', 'reverse', 'seventh']) expect(seen(choice)).toEqual(base);
+  });
+});

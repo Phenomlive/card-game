@@ -1,4 +1,4 @@
-import { Card, Suit, FULL_RANKS, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf, cardLabel } from '../../core/cards';
+import { Card, Suit, FULL_RANKS, makeDeck, rankOf, shuffle, sortHand, suitOf, cardLabel, Seed, dealRng } from '../../core/cards';
 import { Play, trickWinner } from '../../core/trick';
 import { Action, BaseView, BotLevel, GameEngine, NEXT, Prompt, Scoreboard } from '../../core/types';
 import { BOT_LEVEL_FIELD } from '../../core/bots';
@@ -19,7 +19,7 @@ export type PassDir = 'left' | 'right' | 'across' | 'none';
 
 export interface HeartsState {
   opts: HeartsOptions;
-  seed: number;
+  seed: Seed;
   round: number;
   phase: 'pass' | 'play' | 'trickDone' | 'roundDone' | 'over';
   hands: Card[][];
@@ -81,7 +81,7 @@ export function cardPoints(cards: Card[], o: HeartsOptions): number {
 }
 
 function deal(s: HeartsState): HeartsState {
-  const deck = shuffle(makeDeck(FULL_RANKS), mulberry32(deriveSeed(s.seed, s.round)));
+  const deck = shuffle(makeDeck(FULL_RANKS), dealRng(s.seed, s.round));
   const hands = [0, 1, 2, 3].map(i => deck.slice(i * 13, i * 13 + 13));
   const base: HeartsState = {
     ...s,

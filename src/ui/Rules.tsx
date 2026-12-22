@@ -69,8 +69,8 @@ const RULES: Record<GameId, { title: string; body: string[] }> = {
     body: [
       '2 to 8 players, each for themselves (set the number in the lobby). Two players get 13 cards each, three or more get 7. With five or more players, two decks are shuffled together, so there are two of every card.',
       'One card starts the discard pile, the rest are the stock. The discard pile is spread out so every card in it can be seen.',
-      'On your turn, first take a card: the top of the stock, or any card in the discard pile — but then you take every card above it too, and you must use that deepest card in a meld or lay-off this same turn.',
-      'Then put down as many melds as you like: a set is 3 or 4 cards of one rank; a run is 3 or more cards in a row of one suit. The ace is high (Q-K-A) or low (A-2-3), never both (no K-A-2).',
+      'On your turn, first take a card: the top of the stock, the newest card of the discard pile, or any older card of the pile — but then you take every card after it too (to its right), and you must use that older card in a meld or lay-off this same turn.',
+      'Then put down as many melds as you like: a set is 3 or more cards of one rank (up to 4 with one deck; with two decks it can include the same card twice); a run is 3 or more cards in a row of one suit. Every meld goes in the “Melds on the table” area, in its owner’s row. The ace is high (Q-K-A) or low (A-2-3), never both (no K-A-2).',
       'You may also lay off cards on any meld on the table, yours or anyone’s, to extend it. The cards you lay off score for you.',
       'End your turn by discarding one card. You can’t throw back the single card you just took from the pile.',
       'The hand ends when someone has no cards left (going out; by default you may go out by melding everything, or the option makes you keep a card to discard), or when the stock runs out: then you may only take from the pile if you use the card, otherwise end the hand.',

@@ -91,6 +91,9 @@ export class ServerRoom implements Room {
       case 'error':
         this.l.error(m.msg);
         break;
+      case 'info':
+        this.l.info(m.msg);
+        break;
       case 'kicked':
         if (m.reason === 'taken' && this.create && !this.everJoined) {
           // Someone already uses this code: pick another.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { holdemEngine as E, HoldemState, options } from '../src/games/holdem/engine';
-import { best, handName, score5 } from '../src/games/holdem/hands';
+import { best, handName, score5, scoreHand } from '../src/games/holdem/hands';
 import { equity, preflopStrength } from '../src/games/holdem/bot';
 import { mulberry32 } from '../src/core/cards';
 import { simulate } from './helpers';
@@ -106,5 +106,66 @@ describe('hold’em betting', () => {
       expect(s.stacks.filter(c => c > 0).length).toBe(1);
       expect(total(s)).toBe(500 * players);
     }
+  }, 60_000); // 16 whole tournaments with simulating bots: a few seconds, more on a busy machine
+});
+
+describe('hold’em fixes', () => {
+  const rand = mulberry32(99);
+  const deck = ['S', 'H', 'D', 'C'].flatMap(su => [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(r => su + r));
+  it('the fast scorer agrees with checking every five-card choice', () => {
+    for (let k = 0; k < 30000; k++) {
+      const n = 5 + (k % 3);
+      const pool = deck.slice();
+      const cards: string[] = [];
+      for (let i = 0; i < n; i++) cards.push(pool.splice(Math.floor(rand() * pool.length), 1)[0]);
+      expect(scoreHand(cards)).toBe(best(cards).score);
+    }
+  });
+
+  it('chips nobody called go back as a refund, not a win', () => {
+    let s = E.init({ ...E.defaultOptions, players: 2 }, 5);
+    s = { ...s, stacks: [1000 - s.bets[0], 100 - s.bets[1]], hands: [['S2', 'H7'], ['S14', 'H14']] };
+    s = { ...s, deck: ['D3', 'C9', 'D10', 'C4', 'H5', ...s.deck.filter(c => !['S2', 'H7', 'S14', 'H14', 'D3', 'C9', 'D10', 'C4', 'H5'].includes(c))] };
+    s = act(s, 0, { type: 'allIn' });
+    s = act(s, 1, { type: 'call' });
+    while (s.phase === 'runout') s = E.systemStep(s)!.state;
+    expect(s.winners!.map(w => w.seat)).toEqual([1]);
+    expect(s.refunds).toEqual([{ seat: 0, amount: 900 }]);
+    expect(s.stacks).toEqual([900, 200]);
+    const v = E.viewFor(s, 0, names);
+    expect(v.splash?.title).toBe('B +200');
+  });
+
+  it('no raising when everyone else is all in; only call or fold', () => {
+    let s = E.init({ ...E.defaultOptions, players: 2 }, 6);
+    s = { ...s, stacks: [500 - s.bets[0], 2000 - s.bets[1]] };
+    s = act(s, 0, { type: 'allIn' });
+    expect(options(s, 1).canRaise).toBe(false);
+    expect('error' in E.apply(s, 1, { type: 'raise', to: 1500 })).toBe(true);
+    expect(E.viewFor(s, 1, names).poker.canRaise).toBe(false);
+  });
+
+  it('a short all-in big blind still costs the others the full big blind', () => {
+    // Seat 2 is the big blind with only 5 chips.
+    const s = startWith({ ...E.init({ ...E.defaultOptions, players: 3 }, 7), stacks: [1000, 1000, 5] });
+    expect(s.bets).toEqual([0, 10, 5]);
+    expect(options(s, 0).toCall).toBe(20);
+  });
+
+  it('a short all-in raise does not let players who already acted raise again', () => {
+    let s = startWith({ ...E.init({ ...E.defaultOptions, players: 3 }, 8), stacks: [1000, 1000, 170] });
+    // Button 0 acts first (3 players): raise to 100; small blind calls; big blind is all in for 170 (not a full raise).
+    s = act(s, 0, { type: 'raise', to: 100 });
+    s = act(s, 1, { type: 'call' });
+    s = act(s, 2, { type: 'allIn' });
+    expect(s.currentBet).toBe(170);
+    expect(s.turn).toBe(0);
+    expect(options(s, 0).canRaise).toBe(false);
+    expect(options(s, 0).toCall).toBe(70);
   });
 });
+
+/** Deal a fresh hand from these stacks (blinds included), using the engine's own deal. */
+function startWith(s: HoldemState): HoldemState {
+  return E.systemStep({ ...s, phase: 'handDone', handNo: 0 })!.state;
+}

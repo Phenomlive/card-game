@@ -1,6 +1,6 @@
 import { Card, FULL_RANKS, makeDeck, rankOf, suitOf } from '../../core/cards';
 import { Action, BotLevel } from '../../core/types';
-import { best } from './hands';
+import { scoreHand } from './hands';
 import type { HoldemView } from './engine';
 
 const DECK = makeDeck(FULL_RANKS);
@@ -32,11 +32,11 @@ export function equity(hand: Card[], board: Card[], opponents: number, samples: 
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
     const fullBoard = [...board, ...pool.slice(opponents * 2, need)];
-    const mine = best([...hand, ...fullBoard]).score;
+    const mine = scoreHand([...hand, ...fullBoard]);
     let beaten = false;
     let ties = 0;
     for (let o = 0; o < opponents && !beaten; o++) {
-      const theirs = best([pool[o * 2], pool[o * 2 + 1], ...fullBoard]).score;
+      const theirs = scoreHand([pool[o * 2], pool[o * 2 + 1], ...fullBoard]);
       if (theirs > mine) beaten = true;
       else if (theirs === mine) ties++;
     }
@@ -55,7 +55,7 @@ export function holdemBot(v: HoldemView, rand: () => number, level: BotLevel = '
   const potNow = p.pot;
   const check: Action = p.canCheck ? { type: 'check' } : { type: 'fold' };
   const call: Action = p.canCheck ? { type: 'check' } : { type: 'call' };
-  const canRaise = p.maxRaiseTo > Math.max(...p.bets);
+  const canRaise = p.canRaise;
   const raiseTo = (target: number): Action => {
     if (!canRaise) return call;
     const to = Math.round(Math.max(p.minRaiseTo, Math.min(p.maxRaiseTo, target)));

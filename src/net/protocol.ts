@@ -43,6 +43,8 @@ export type HostMsg =
   | { t: 'lobby'; lobby: LobbyState; you: number }
   | { t: 'view'; view: BaseView | null; names: string[] }
   | { t: 'error'; msg: string }
+  /** Something worth telling the player that isn't an error (e.g. a bot played for you while you were away). */
+  | { t: 'info'; msg: string }
   | { t: 'kicked'; msg: string; reason?: 'taken' | 'missing' };
 
 export interface RoomListener {
@@ -50,6 +52,7 @@ export interface RoomListener {
   view(view: BaseView | null, names: string[]): void;
   status(msg: string): void;
   error(msg: string): void;
+  info(msg: string): void;
   closed(msg: string): void;
 }
 

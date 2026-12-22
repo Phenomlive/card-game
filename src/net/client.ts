@@ -86,6 +86,9 @@ export class ClientRoom implements Room {
       case 'error':
         this.l.error(m.msg);
         break;
+      case 'info':
+        this.l.info(m.msg);
+        break;
       case 'kicked':
         this.fail(m.msg);
         break;

@@ -58,6 +58,75 @@ export function best(cards: Card[]): { score: number; cards: Card[] } {
   return top;
 }
 
+// Scratch space for scoreHand, reused between calls (it runs many thousands of times per bot decision).
+const COUNT = new Int8Array(15);
+const SUIT_MASK = new Int32Array(4);
+const SUIT_COUNT = new Int8Array(4);
+const SUIT_INDEX: Record<string, number> = { S: 0, H: 1, D: 2, C: 3 };
+
+/** The highest card of a five-in-a-row in a mask of ranks (bit r = rank r present), the ace also low; 0 if none. */
+function straightTop(mask: number): number {
+  if (mask & (1 << 14)) mask |= 1 << 1;
+  for (let hi = 14; hi >= 5; hi--) if (((mask >> (hi - 4)) & 0x1f) === 0x1f) return hi;
+  return 0;
+}
+
+/**
+ * The score of the best five cards among five to seven, in one pass (no combinations, no
+ * allocation): the same number as best(cards).score. Used by the bots' simulations and the showdown.
+ */
+export function scoreHand(cards: Card[]): number {
+  COUNT.fill(0);
+  SUIT_MASK.fill(0);
+  SUIT_COUNT.fill(0);
+  let all = 0;
+  for (const c of cards) {
+    const r = rankOf(c);
+    const su = SUIT_INDEX[suitOf(c)];
+    COUNT[r]++;
+    SUIT_MASK[su] |= 1 << r;
+    SUIT_COUNT[su]++;
+    all |= 1 << r;
+  }
+  const pack = (cat: number, k: number[]) => {
+    let v = cat;
+    for (let i = 0; i < 5; i++) v = v * B + (k[i] ?? 0);
+    return v;
+  };
+  const top = (mask: number, n: number, skip: number[] = []) => {
+    const out: number[] = [];
+    for (let r = 14; r >= 2 && out.length < n; r--) if (mask & (1 << r) && !skip.includes(r)) out.push(r);
+    return out;
+  };
+  let flush = -1;
+  for (let su = 0; su < 4; su++) if (SUIT_COUNT[su] >= 5) flush = su;
+  if (flush >= 0) {
+    const sf = straightTop(SUIT_MASK[flush]);
+    if (sf) return pack(8, [sf]);
+  }
+  let quad = 0, trip = 0, trip2 = 0, pair = 0, pair2 = 0;
+  for (let r = 14; r >= 2; r--) {
+    const n = COUNT[r];
+    if (n === 4 && !quad) quad = r;
+    else if (n === 3) {
+      if (!trip) trip = r;
+      else if (!trip2) trip2 = r;
+    } else if (n === 2) {
+      if (!pair) pair = r;
+      else if (!pair2) pair2 = r;
+    }
+  }
+  if (quad) return pack(7, [quad, ...top(all, 1, [quad])]);
+  if (trip && (pair || trip2)) return pack(6, [trip, Math.max(pair, trip2)]);
+  if (flush >= 0) return pack(5, top(SUIT_MASK[flush], 5));
+  const st = straightTop(all);
+  if (st) return pack(4, [st]);
+  if (trip) return pack(3, [trip, ...top(all, 2, [trip])]);
+  if (pair && pair2) return pack(2, [pair, pair2, ...top(all, 1, [pair, pair2])]);
+  if (pair) return pack(1, [pair, ...top(all, 3, [pair])]);
+  return pack(0, top(all, 5));
+}
+
 /** The category of a score: 0 high card … 8 straight flush (see CATEGORY). */
 export const categoryOf = (score: number) => Math.floor(score / B ** 5);
 

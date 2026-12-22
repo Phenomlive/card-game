@@ -1,4 +1,4 @@
-import { Card, SUITS, SUIT_NAME, SUIT_SYMBOL, Suit, cardLabel, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand, suitOf } from '../../core/cards';
+import { Card, SUITS, SUIT_NAME, SUIT_SYMBOL, Suit, cardLabel, makeDeck, rankOf, shuffle, sortHand, suitOf, Seed, dealRng } from '../../core/cards';
 import { Play, trickWinner } from '../../core/trick';
 import { Action, BaseView, GameEngine, NEXT, Prompt, PromptButton, ScoreLine, Scoreboard, Speech, Splash, TrumpInfo, BotLevel, teamName, withSpeech } from '../../core/types';
 import { BOT_LEVEL_FIELD } from '../../core/bots';
@@ -21,7 +21,7 @@ export interface TwentyNineOptions {
 
 export interface TwentyNineState {
   opts: TwentyNineOptions;
-  seed: number;
+  seed: Seed;
   dealNo: number;
   dealer: number;
   phase: 'bid' | 'trump' | 'double' | 'single' | 'play' | 'trickDone' | 'roundDone' | 'over';
@@ -84,7 +84,7 @@ const strengthOf = (s: TwentyNineState) => (s.kind === 'reverse' && s.revealed &
 const effectiveTrump = (s: TwentyNineState): Suit | null => (isTrumpContract(s) && s.revealed ? s.trump : null);
 
 function deal(s: TwentyNineState): TwentyNineState {
-  const deck = shuffle(makeDeck(RANKS_29), mulberry32(deriveSeed(s.seed, s.dealNo)));
+  const deck = shuffle(makeDeck(RANKS_29), dealRng(s.seed, s.dealNo));
   const hands = [0, 1, 2, 3].map(i => deck.slice(i * 8, i * 8 + 4));
   const stock = [0, 1, 2, 3].map(i => deck.slice(i * 8 + 4, i * 8 + 8));
   return {
@@ -170,7 +170,8 @@ function trumpInfo(s: TwentyNineState, seat: number, known: Suit | null): TrumpI
     return { suit: null, title: 'Hidden', note: 'Call for it when you can’t follow suit' };
   }
   if (known) return { suit: known, title: SUIT_NAME[known], note: s.revealed ? 'Revealed' : 'Hidden · only you know' };
-  if (s.kind === 'seventh' && !s.trump) return { suit: null, title: 'Hidden', note: 'Set by the bidder’s 7th card' };
+  // Only the bidder may know a "seventh card" contract was chosen: everyone else sees the usual note.
+  if (s.kind === 'seventh' && !s.trump && seat === s.bidder) return { suit: null, title: 'Hidden', note: 'Set by your 7th card' };
   return { suit: null, title: 'Hidden', note: 'Call for it when you can’t follow suit' };
 }
 
@@ -259,7 +260,12 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
   },
 
   apply(s, seat, a: Action) {
-    return withSpeech(apply29(s, seat, a), s, seat, speechFor(s, a));
+    const res = withSpeech(apply29(s, seat, a), s, seat, speechFor(s, a));
+    // Everyone has answered and someone plays a single hand: only now does the table hear it.
+    if (!('error' in res) && a.type === 'single' && s.single === null && res.state.single !== null) {
+      return { state: { ...res.state, said: { seat: res.state.single, text: 'Single hand!', n: (s.said?.n ?? 0) + 1 } } };
+    }
+    return res;
   },
 
   pending(s) {
@@ -526,7 +532,9 @@ function apply29(s: TwentyNineState, seat: number, a: Action): { state: TwentyNi
     }
     case 'pair': {
       if (!canPair(s, seat)) return { error: 'You cannot declare a pair now' };
-      const target = team(seat) === team(s.bidder) ? Math.max(16, s.target - 4) : Math.min(28, s.target + 4);
+      // In the declaring side's favour: down 4 for the bidders (not below 16, and never up if the bid
+      // was already lower), up 4 against them (at most 28).
+      const target = team(seat) === team(s.bidder) ? Math.max(Math.min(16, s.target), s.target - 4) : Math.min(28, s.target + 4);
       return { state: { ...s, pairBy: seat, target, log: [...s.log, `#${seat} declared a pair`] } };
     }
     case 'play': {
@@ -547,15 +555,14 @@ function apply29(s: TwentyNineState, seat: number, a: Action): { state: TwentyNi
 function speechFor(s: TwentyNineState, a: Action): string | null {
   switch (a.type) {
     case 'bid':
-      return String(a.n);
+      return String(Number(a.n)); // only used once the bid is accepted, so this is the checked whole number
     case 'passBid':
       return 'Pass';
     case 'double':
       return s.doubleStage === 'redouble' ? 'Redouble!' : 'Double!';
     case 'noDouble':
       return s.doubleStage === 'redouble' ? 'No redouble' : 'No double';
-    case 'single':
-      return a.yes ? 'Single hand!' : null;
+    // Single hand answers are given at the same time: announced only once all are in (see apply).
     default:
       return null;
   }

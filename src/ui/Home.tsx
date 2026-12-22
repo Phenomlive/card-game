@@ -2,22 +2,28 @@ import { useEffect, useState } from 'react';
 import { GameId } from '../core/types';
 import { GAME_LIST, GameMeta } from '../games';
 import { useApp } from '../store';
+import { CODE_RE } from '../net/protocol';
 import { CardView } from './CardView';
 import { Rules } from './Rules';
 import { useTwoTap } from './prefs';
+import { storage } from './storage';
 
 const HERO = ['S14', 'H13', 'C12', 'D11'];
 
 export function Home() {
-  const { startLocal, createOnline, join, notice, clearNotice, serverMode } = useApp();
-  const [name, setName] = useState(() => localStorage.getItem('cardtable-name') || '');
-  const [game, setGame] = useState<GameId>(() => (localStorage.getItem('cardtable-game') as GameId) || 'callbridge');
+  const { startLocal, resumeLocal, discardSaved, saved, createOnline, join, notice, clearNotice, serverMode } = useApp();
+  const [name, setName] = useState(() => storage.local.get('cardtable-name') || '');
+  const [game, setGame] = useState<GameId>(() => {
+    const g = storage.local.get('cardtable-game') as GameId;
+    return GAME_LIST.some(x => x.id === g) ? g : 'callbridge';
+  });
+  const [badChar, setBadChar] = useState(false);
   const [code, setCode] = useState(() => new URL(location.href).searchParams.get('room') || '');
   const [rulesFor, setRulesFor] = useState<GameId | null>(null);
   const [twoTap, setTwoTap] = useTwoTap();
 
-  useEffect(() => localStorage.setItem('cardtable-name', name), [name]);
-  useEffect(() => localStorage.setItem('cardtable-game', game), [game]);
+  useEffect(() => storage.local.set('cardtable-name', name), [name]);
+  useEffect(() => storage.local.set('cardtable-game', game), [game]);
 
   const playerName = name.trim() || 'Player';
   const invited = !!new URL(location.href).searchParams.get('room');
@@ -41,6 +47,27 @@ export function Home() {
         <div className="notice" onClick={clearNotice}>
           {notice} <button className="link">dismiss</button>
         </div>
+      )}
+
+      {saved && (
+        <section className="panel resume-panel">
+          <div>
+            <h2>Resume your game of {saved.gameName}</h2>
+            <p className="hint">Against bots, saved {timeAgo(saved.savedAt)}. It carries on right where you left it.</p>
+          </div>
+          <div className="row">
+            <button className="primary big" onClick={() => resumeLocal(playerName)}>
+              Resume
+            </button>
+            <button
+              onClick={() => {
+                if (confirm('Throw away the saved game?')) discardSaved();
+              }}
+            >
+              Discard
+            </button>
+          </div>
+        </section>
       )}
 
       <section className="panel name-panel">
@@ -94,17 +121,33 @@ export function Home() {
         <section className="panel join-panel">
           <div>
             <h2>Join a friend’s room</h2>
-            <p className="hint">Enter the 5-letter code they sent you.</p>
+            <p className="hint" id="code-hint">
+              {badChar ? 'Room codes never use 0, O, 1 or I — check the code you were sent.' : 'Enter the 5-letter code they sent you.'}
+            </p>
           </div>
           <form
             className="join-form"
             onSubmit={e => {
               e.preventDefault();
-              if (code.trim().length === 5) join(code, playerName);
+              if (CODE_RE.test(code)) join(code, playerName);
             }}
           >
-            <input className="code" value={code} maxLength={5} placeholder="CODE" aria-label="Room code" onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
-            <button className="primary" disabled={code.trim().length < 5}>
+            <input
+              className="code"
+              value={code}
+              maxLength={5}
+              placeholder="CODE"
+              aria-label="Room code"
+              aria-describedby="code-hint"
+              onChange={e => {
+                const typed = e.target.value.toUpperCase().replace(/\s/g, '');
+                // Codes never use 0, O, 1 or I (easy to mix up), nor other symbols.
+                const kept = typed.replace(/[^ABCDEFGHJKLMNPQRSTUVWXYZ2-9]/g, '');
+                setBadChar(kept.length < typed.length);
+                setCode(kept);
+              }}
+            />
+            <button className="primary" disabled={!CODE_RE.test(code)}>
               Join
             </button>
           </form>
@@ -121,6 +164,17 @@ export function Home() {
       {rulesFor && <Rules game={rulesFor} onClose={() => setRulesFor(null)} />}
     </div>
   );
+}
+
+/** e.g. "just now", "5 minutes ago", "yesterday". */
+function timeAgo(t: number): string {
+  const min = Math.round((Date.now() - t) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return ` minute${min === 1 ? '' : 's'} ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return ` hour${h === 1 ? '' : 's'} ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'yesterday' : ` days ago`;
 }
 
 export function GameTile({ g, active, onPick, onRules, compact }: { g: GameMeta; active: boolean; onPick: () => void; onRules?: () => void; compact?: boolean }) {

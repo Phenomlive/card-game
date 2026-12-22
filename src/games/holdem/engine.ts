@@ -1,7 +1,7 @@
-import { Card, FULL_RANKS, deriveSeed, makeDeck, mulberry32, rankOf, shuffle, sortHand } from '../../core/cards';
+import { Card, FULL_RANKS, makeDeck, rankOf, shuffle, sortHand, Seed, dealRng } from '../../core/cards';
 import { Action, BaseView, BotLevel, GameEngine, Scoreboard, Speech, Splash, withSpeech } from '../../core/types';
 import { BOT_LEVEL_FIELD } from '../../core/bots';
-import { best, categoryOf, handName } from './hands';
+import { categoryOf, handName, scoreHand } from './hands';
 import { holdemBot } from './bot';
 
 /**
@@ -23,7 +23,7 @@ const streetOf = (boardCards: number): Street => (boardCards >= 5 ? 'river' : bo
 
 export interface HoldemState {
   opts: HoldemOptions;
-  seed: number;
+  seed: Seed;
   handNo: number;
   button: number;
   phase: Street | 'runout' | 'handDone' | 'over';
@@ -35,12 +35,16 @@ export interface HoldemState {
   bets: number[];         // this street
   contrib: number[];      // this hand, all streets
   acted: boolean[];       // acted since the last full raise
+  /** May only call or fold: an all-in for less than a full raise came after this seat had acted. */
+  capped?: boolean[];
   currentBet: number;
   minRaise: number;       // size of the last full raise (at least the big blind)
   turn: number;
   blinds: [number, number];
   shown: (Card[] | null)[];
   winners: { seat: number; amount: number; hand: string | null }[] | null;
+  /** Chips nobody matched, handed back at the end of the hand (not a win). */
+  refunds?: { seat: number; amount: number }[] | null;
   lastAction: (string | null)[];
   startStacks: number[];
   history: number[][];
@@ -86,7 +90,7 @@ function startHand(s: HoldemState): HoldemState {
   const n = nSeats(s);
   const alive = s.stacks.map(c => c > 0);
   if (alive.filter(Boolean).length < 2) return { ...s, phase: 'over', winner: alive.indexOf(true) };
-  const deck = shuffle(makeDeck(FULL_RANKS), mulberry32(deriveSeed(s.seed, s.handNo)));
+  const deck = shuffle(makeDeck(FULL_RANKS), dealRng(s.seed, s.handNo));
   // The button moves to the next player still in the game.
   const button = s.handNo === 0 && alive[s.button] ? s.button : nextFrom(s, s.button, i => alive[i]);
   const hands: Card[][] = Array.from({ length: n }, () => []);
@@ -95,7 +99,7 @@ function startHand(s: HoldemState): HoldemState {
   const blinds = blindsFor(s.opts, s.handNo);
   let t: HoldemState = {
     ...s, button, hands, deck: deck.slice(k), board: [], inHand: alive, bets: Array(n).fill(0), contrib: Array(n).fill(0),
-    acted: Array(n).fill(false), currentBet: 0, minRaise: blinds[1], blinds, shown: Array(n).fill(null), winners: null,
+    acted: Array(n).fill(false), capped: Array(n).fill(false), currentBet: 0, minRaise: blinds[1], blinds, shown: Array(n).fill(null), winners: null, refunds: null,
     lastAction: Array(n).fill(null), startStacks: s.stacks.slice(), summary: null, phase: 'preflop',
   };
   // Heads-up the button posts the small blind and acts first before the flop.
@@ -104,7 +108,8 @@ function startHand(s: HoldemState): HoldemState {
   const bb = nextFrom(t, sb, i => alive[i]);
   t = putIn(t, sb, blinds[0]);
   t = putIn(t, bb, blinds[1]);
-  t.currentBet = Math.max(t.bets[sb], t.bets[bb]);
+  // The price to play is the full big blind, even when the big blind is all in for less.
+  t.currentBet = Math.max(blinds[1], t.bets[sb]);
   t.lastAction = t.lastAction.map((_, i) => (i === sb ? `Small blind ${t.bets[sb]}` : i === bb ? `Big blind ${t.bets[bb]}` : null));
   const first = nextFrom(t, bb, i => canAct(t, i));
   return settle({ ...t, turn: first < 0 ? bb : first });
@@ -135,17 +140,21 @@ function dealBoard(s: HoldemState): HoldemState {
 
 function nextStreet(s: HoldemState): HoldemState {
   const street = STREETS[STREETS.indexOf(s.phase as Street) + 1];
-  let t = dealBoard({ ...s, phase: street, bets: s.bets.map(() => 0), currentBet: 0, minRaise: s.blinds[1], acted: s.acted.map(() => false), lastAction: s.lastAction.map((a, i) => (s.inHand[i] ? null : a)) });
+  let t = dealBoard({ ...s, phase: street, bets: s.bets.map(() => 0), currentBet: 0, minRaise: s.blinds[1], acted: s.acted.map(() => false), capped: s.acted.map(() => false), lastAction: s.lastAction.map((a, i) => (s.inHand[i] ? null : a)) });
   // After the flop the first player left of the button speaks first.
   const first = nextFrom(t, t.button, i => canAct(t, i));
   t = { ...t, turn: first };
   return settle(t);
 }
 
-/** Split the pot into main and side pots by how much each player put in; award each to its best hand. */
+/**
+ * Split the pot into main and side pots by how much each player put in; award each to its best hand.
+ * Chips only one player put in (nobody matched them) go back to that player as a refund.
+ */
 function award(s: HoldemState, contenders: number[], scoreOf: (i: number) => number) {
   const n = nSeats(s);
   const won = Array(n).fill(0);
+  const refund = Array(n).fill(0);
   const levels = [...new Set(s.contrib.filter(c => c > 0))].sort((a, b) => a - b);
   let prev = 0;
   for (const level of levels) {
@@ -153,6 +162,12 @@ function award(s: HoldemState, contenders: number[], scoreOf: (i: number) => num
     for (const c of s.contrib) amount += Math.max(0, Math.min(c, level) - prev);
     let eligible = contenders.filter(i => s.contrib[i] >= level);
     if (!eligible.length) eligible = contenders; // money folded into a pot nobody left can match
+    const putIn = s.contrib.filter(c => c >= level).length;
+    if (putIn === 1 && eligible.length === 1 && contenders.length > 1) {
+      refund[eligible[0]] += amount; // an uncalled bet
+      prev = level;
+      continue;
+    }
     const top = Math.max(...eligible.map(scoreOf));
     const winners = eligible.filter(i => scoreOf(i) === top);
     const share = Math.floor(amount / winners.length);
@@ -162,18 +177,26 @@ function award(s: HoldemState, contenders: number[], scoreOf: (i: number) => num
     if (odd) won[nextFrom(s, s.button, i => winners.includes(i))] += odd;
     prev = level;
   }
-  return won;
+  return { won, refund };
 }
 
 function finish(s: HoldemState, contenders: number[], scores?: Map<number, number>): HoldemState {
-  const won = award(s, contenders, i => scores?.get(i) ?? 0);
-  const stacks = s.stacks.map((c, i) => c + won[i]);
-  const winners = won.map((w, i) => ({ seat: i, amount: w, hand: scores ? handName(scores.get(i)!) : null })).filter(w => w.amount > 0);
+  const { won, refund } = award(s, contenders, i => scores?.get(i) ?? 0);
+  const stacks = s.stacks.map((c, i) => c + won[i] + refund[i]);
+  // Real winners only, the biggest win first (refunds are not wins).
+  const winners = won
+    .map((w, i) => ({ seat: i, amount: w, hand: scores ? handName(scores.get(i)!) : null }))
+    .filter(w => w.amount > 0)
+    .sort((a, b) => b.amount - a.amount || (scores ? scores.get(b.seat)! - scores.get(a.seat)! : 0));
+  const refunds = refund.map((r, i) => ({ seat: i, amount: r })).filter(r => r.amount > 0);
   const delta = stacks.map((c, i) => c - s.startStacks[i]);
-  const summary = winners.map(w => `#${w.seat} wins ${w.amount}${w.hand ? ` with ${w.hand}` : contenders.length === 1 ? ' — everyone else folded' : ''}.`);
+  const summary = [
+    ...winners.map(w => `#${w.seat} wins ${w.amount}${w.hand ? ` with ${w.hand}` : contenders.length === 1 ? ' — everyone else folded' : ''}.`),
+    ...refunds.map(r => `#${r.seat} gets back ${r.amount} chips nobody called.`),
+  ];
   const alive = stacks.filter(c => c > 0).length;
   const t: HoldemState = {
-    ...s, stacks, winners, bets: s.bets.map(() => 0), currentBet: 0, history: [...s.history, delta], summary, handNo: s.handNo + 1,
+    ...s, stacks, winners, refunds, bets: s.bets.map(() => 0), currentBet: 0, history: [...s.history, delta], summary, handNo: s.handNo + 1,
     phase: alive < 2 ? 'over' : 'handDone', winner: alive < 2 ? stacks.findIndex(c => c > 0) : null,
   };
   return t;
@@ -181,7 +204,7 @@ function finish(s: HoldemState, contenders: number[], scores?: Map<number, numbe
 
 function showdown(s: HoldemState): HoldemState {
   const live = s.inHand.map((x, i) => (x ? i : -1)).filter(i => i >= 0);
-  const scores = new Map(live.map(i => [i, best([...s.hands[i], ...s.board]).score]));
+  const scores = new Map(live.map(i => [i, scoreHand([...s.hands[i], ...s.board])]));
   const shown = s.shown.map((_, i) => (s.inHand[i] ? s.hands[i] : null));
   return finish({ ...s, shown }, live, scores);
 }
@@ -192,7 +215,10 @@ export function options(s: HoldemState, seat: number) {
   const maxTo = s.bets[seat] + s.stacks[seat];
   // A raise is at least the size of the last raise (a first bet at least the big blind).
   const minTo = Math.min(maxTo, s.currentBet + Math.max(s.minRaise, s.blinds[1]));
-  return { toCall: Math.min(toCall, s.stacks[seat]), canCheck: toCall === 0, minRaiseTo: minTo, maxRaiseTo: maxTo, canRaise: maxTo > s.currentBet };
+  // Raising needs someone who could still answer it, and isn't allowed after a short all-in re-raise.
+  const someoneCanAnswer = s.inHand.some((x, i) => x && i !== seat && s.stacks[i] > 0);
+  const canRaise = maxTo > s.currentBet && someoneCanAnswer && !s.capped?.[seat];
+  return { toCall: Math.min(toCall, s.stacks[seat]), canCheck: toCall === 0, minRaiseTo: minTo, maxRaiseTo: maxTo, canRaise };
 }
 
 function act(s: HoldemState, seat: number, a: Action): { state: HoldemState } | { error: string } {
@@ -231,9 +257,11 @@ function act(s: HoldemState, seat: number, a: Action): { state: HoldemState } | 
       const t = putIn(s, seat, to - s.bets[seat]);
       // A full raise re-opens the betting for everyone else.
       const acted2 = full ? s.acted.map((_, i) => i === seat) : acted;
+      // A short all-in doesn't re-open the raising for players who had already acted.
+      const capped = full ? s.acted.map(() => false) : s.acted.map((x, i) => (i === seat ? false : x || !!s.capped?.[i]));
       const allIn = t.stacks[seat] === 0;
       const word = s.currentBet === 0 ? 'Bet' : 'Raise to';
-      return { state: settle({ ...t, acted: acted2, currentBet: to, minRaise: full ? Math.max(raiseBy, s.blinds[1]) : s.minRaise, lastAction: label(allIn ? `All in ${to}` : `${word} ${to}`) }) };
+      return { state: settle({ ...t, acted: acted2, capped, currentBet: to, minRaise: full ? Math.max(raiseBy, s.blinds[1]) : s.minRaise, lastAction: label(allIn ? `All in ${to}` : `${word} ${to}`) }) };
     }
   }
   return { error: 'Unknown action' };
@@ -296,7 +324,7 @@ export const holdemEngine: GameEngine<HoldemState, HoldemOptions, HoldemView> = 
     const out = s.stacks.map((c, i) => c === 0 && !s.inHand[i]);
     const ended = s.phase === 'handDone' || s.phase === 'over';
     const myCards = s.hands[seat] ?? [];
-    const myScore = myCards.length && s.board.length ? best([...myCards, ...s.board]).score : null;
+    const myScore = myCards.length && s.board.length ? scoreHand([...myCards, ...s.board]) : null;
     const mine = myScore !== null ? handName(myScore) : null;
     const myRank = myScore === null ? null : mine === 'Royal flush' ? 9 : categoryOf(myScore);
 
@@ -309,7 +337,7 @@ export const holdemEngine: GameEngine<HoldemState, HoldemOptions, HoldemView> = 
     if (ended && s.winners?.length) {
       const w = s.winners[0];
       splash = {
-        key: `win-${s.handNo}`, label: s.winners.length > 1 ? 'Split pot' : 'Wins the pot', symbol: '★',
+        key: `win-${s.handNo}`, label: s.winners.length > 1 ? 'Pot shared' : 'Wins the pot', symbol: '★',
         title: `${w.seat === seat ? 'You' : nm(w.seat)} +${w.amount}`, detail: w.hand ?? 'Everyone else folded',
       };
     }
@@ -363,6 +391,7 @@ export const holdemEngine: GameEngine<HoldemState, HoldemOptions, HoldemView> = 
         winners: ended ? s.winners : null,
         toCall: myTurn ? o.toCall : 0,
         canCheck: myTurn && o.canCheck,
+        canRaise: myTurn && o.canRaise,
         minRaiseTo: o.minRaiseTo,
         maxRaiseTo: o.maxRaiseTo,
         myHand: mine,
@@ -372,4 +401,6 @@ export const holdemEngine: GameEngine<HoldemState, HoldemOptions, HoldemView> = 
   },
 
   botAct: holdemBot,
+
+  fallback: (s, seat) => (s.turn === seat ? (options(s, seat).canCheck ? { type: 'check' } : { type: 'fold' }) : null),
 };

@@ -1,3 +1,4 @@
+import { mulberry32 } from '../src/core/cards';
 import { describe, expect, it } from 'vitest';
 import { RummyState, meldPoints, rummyEngine as E, rummyDeck, takeable } from '../src/games/rummy500/engine';
 import { cardPoints, findMelds, layOff, meldShape, useFor } from '../src/games/rummy500/melds';
@@ -62,6 +63,7 @@ describe('rummy 500 turns', () => {
     expect(s.hands[1]).toContain('D2');
     s = act(s, 1, { type: 'meld', cards: ['H5', 'H6', 'H7'] });
     expect(meldPoints(s.melds)[1]).toBe(15);
+    expect(E.viewFor(s, 0, names).rummy!.points).toEqual([0, 15, 0, 0]); // shown in the melds area
     expect(err(s, 1, { type: 'meld', cards: ['S13', 'D11', 'D2'] })).toMatch(/not a set/);
     s = act(s, 1, { type: 'discard', card: 'S13' });
     expect(s.turn).toBe(2);
@@ -177,5 +179,56 @@ describe('rummy 500 bots', () => {
       if (s.winner! % 2 === 0) hard++;
     }
     expect(hard).toBeGreaterThan(36);
+  });
+});
+
+describe('rummy 500: two decks, cards offered from the pile can always be used', () => {
+  it('a twin from the other deck never counts as the card itself', () => {
+    // 5 players (two decks). On the table: H5-H6b-H7. The pile has H6 at the bottom: no way to use it.
+    const base = E.init({ ...E.defaultOptions, players: 5 }, 3);
+    const s: RummyState = {
+      ...base, turn: 1, phase: 'draw', stock: ['D2', 'D3'], discard: ['H6', 'C13', 'S9'],
+      hands: [['C2'], ['H8', 'C5', 'D9', 'S4'], ['C4'], ['C5b'], ['C6']],
+      melds: [{ id: 0, kind: 'run', cards: ['H5', 'H6b', 'H7'], lowAce: false, owners: [0, 0, 0], by: 0 }],
+    };
+    expect(takeable(s, 1)).toEqual([2]);
+    const use = useFor('H6', ['H6', 'H8', 'C5', 'H6b'], []);
+    expect(use === null || use.cards.includes('H6')).toBe(true);
+  });
+
+  it('the smallest use is found, so "must discard to go out" doesn’t refuse a usable card', () => {
+    expect(useFor('H5', ['H5', 'H6', 'H7', 'H8'], [])).toEqual({ type: 'meld', cards: ['H5', 'H6', 'H7'] });
+  });
+
+  it('taking any offered card from the pile, the turn can always be finished (5–8 players)', () => {
+    let checked = 0;
+    for (let seed = 1; seed <= 24; seed++) {
+      let s = E.init({ ...E.defaultOptions, players: 5 + (seed % 4), discardToGoOut: seed % 2 === 0 }, seed);
+      const rand = mulberry32(seed);
+      for (let step = 0; step < 4000 && !E.isOver(s); step++) {
+        const p = E.pending(s);
+        if (!p.length) { s = E.systemStep(s)!.state; continue; }
+        const seat = p[0];
+        const v = E.viewFor(s, seat, names);
+        let a = E.botAct(v, rand, 'normal');
+        // Seat 0 plays like a curious human: takes a random offered card from deep in the pile.
+        const deep = v.rummy!.takeable.filter(i => i < s.discard.length - 1);
+        if (seat === 0 && s.phase === 'draw' && deep.length) a = { type: 'takeDiscard', index: deep[Math.floor(rand() * deep.length)] };
+        const r = E.apply(s, seat, a);
+        if ('error' in r) throw new Error(`seed ${seed}: ${r.error}`);
+        s = r.state;
+        if (a.type === 'takeDiscard' && s.mustUse) {
+          checked++;
+          // The bot (or the runner's fallback) must be able to finish this turn.
+          for (let k = 0; k < 20 && s.turn === seat && s.phase === 'meld'; k++) {
+            const r2 = E.apply(s, seat, E.botAct(E.viewFor(s, seat, names), rand, 'normal'));
+            const r3 = 'error' in r2 ? E.apply(s, seat, E.fallback!(s, seat)!) : r2;
+            if ('error' in r3) throw new Error(`seed ${seed}: stuck after taking from the pile: ${r3.error}`);
+            s = r3.state;
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
   });
 });

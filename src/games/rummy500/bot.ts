@@ -45,7 +45,8 @@ export function rummyBot(v: RummyView, rand: () => number, level: BotLevel = 'no
       const pool = [...hand, ...taken];
       const gain = meldValue(pool, melds) - base;
       // Cards taken that won't be melded are a risk: they count against us if someone goes out.
-      const loose = taken.filter(c => !findMelds(pool).some(m => m.cards.includes(c)) && !melds.some(m => layOff(m, [c])));
+      const melded = new Set(findMelds(pool).flatMap(m => m.cards));
+      const loose = taken.filter(c => !melded.has(c) && !melds.some(m => layOff(m, [c])));
       const score = gain - loose.reduce((n, c) => n + cardPoints(c), 0) * (level === 'hard' ? 0.6 : 0.4);
       if (gain > 0 && (!best || score > best.score)) best = { i, score };
     }

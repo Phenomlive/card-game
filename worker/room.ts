@@ -33,12 +33,20 @@ export class GameRoom extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       const snap = await ctx.storage.get<RoomSnapshot>('room');
       if (!snap) return;
-      this.core = RoomCore.restore(snap, this.hooks());
-      for (const ws of ctx.getWebSockets()) {
-        const a = ws.deserializeAttachment() as Attachment | null;
-        if (a?.token) this.core.reattach(a.token, this.sink(ws, a.id));
+      try {
+        this.core = RoomCore.restore(snap, this.hooks());
+        for (const ws of ctx.getWebSockets()) {
+          const a = ws.deserializeAttachment() as Attachment | null;
+          if (a?.token) this.core.reattach(a.token, this.sink(ws, a.id));
+        }
+        this.core.resume();
+      } catch (e) {
+        // A throw here would reset the object, and it would fail again on the same save at every load.
+        // The room can't be brought back: delete it (players see "room not found" and can start a new one).
+        console.error('Room could not be restored, deleting it:', e);
+        this.core = null;
+        await ctx.storage.deleteAll();
       }
-      this.core.resume();
     });
   }
 
@@ -87,6 +95,8 @@ export class GameRoom extends DurableObject<Env> {
     if (msg.t === 'hello') {
       const token = typeof msg.token === 'string' ? msg.token.slice(0, 64) : '';
       if (!token) return;
+      // One connection, one player: a second hello as someone else would leave a seat that looks connected forever.
+      if (a.token && a.token !== token) return;
       if (!this.core) {
         const c = msg.create;
         if (!c || !CODE_RE.test(a.code)) return this.reject(ws, `Room ${a.code} was not found. Check the code — rooms close a few hours after everyone leaves.`, 'missing');

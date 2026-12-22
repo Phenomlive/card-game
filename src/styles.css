@@ -13,6 +13,11 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
+/* No pull-to-refresh: dragging down on the table must never reload the page mid-game. */
+html, body { overscroll-behavior-y: none; }
+.resume-panel { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; border: 3px solid var(--accent); }
+.resume-panel h2 { margin-bottom: 2px; }
+.resume-panel .hint { margin: 0; }
 html { background: radial-gradient(circle at 50% 30%, #23805a, var(--felt-dark)) fixed; background-color: var(--felt-dark); }
 button {
   font: inherit; cursor: pointer; border: 1px solid #c9cdd3; background: #fff; color: var(--ink);
@@ -527,7 +532,14 @@ table.auction.light .suit-black { color: #111; }
 .seat-opp .bubble { top: calc(100% + 8px); left: 50%; translate: -50% 0; }
 .seat-opp .bubble::after { top: -4px; left: calc(50% - 5px); }
 .rummy-board { position: relative; flex: 1; min-height: 0; margin: 8px 8px 108px; display: flex; flex-direction: column; align-items: center; gap: 12px; overflow-y: auto; padding: 4px; }
-.rm-piles { display: flex; align-items: center; gap: 14px; max-width: 100%; }
+.rm-piles { display: flex; align-items: flex-start; gap: 14px; max-width: 100%; }
+.rm-pile { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rm-pile-discard { flex: 0 1 auto; max-width: 600px; }
+/* The melds need the room: opponents show their card count as text, and the stock is a smaller card. */
+.felt.rummy .seat-opp .opp-hand { display: none; }
+.rm-stock .card, .rm-stock .rm-empty { --card-w: 52px; --card-h: 74px; width: 52px; height: 74px; }
+.rm-label { font-size: .68rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; opacity: .85; }
+.rm-sub { margin-left: 8px; font-weight: 500; letter-spacing: 0; text-transform: none; opacity: .8; font-size: .74rem; }
 .rm-stock { position: relative; padding: 0; border: none; background: none; border-radius: 8px; flex: none; }
 .rm-stock:disabled { opacity: 1; cursor: default; }
 .rm-stock.live .card { box-shadow: 0 0 0 3px var(--accent), 0 4px 10px rgba(0,0,0,.35); }
@@ -545,12 +557,38 @@ table.auction.light .suit-black { color: #111; }
 .rm-card.takeable:hover, .rm-card.takeable:hover ~ .rm-card, .rm-card.taking { transform: translateY(-4px); box-shadow: 0 0 0 2px var(--accent), 0 4px 8px rgba(0,0,0,.35); }
 .rm-card.locked { opacity: .55; }
 .rm-card.top { border-color: #111; }
-.rm-melds { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 900px; }
-.rm-meld { background: rgba(0,0,0,.22); border-radius: 10px; padding: 5px 6px 3px; border: 2px solid transparent; }
+/* Melds on the table: one row per player who has put cards down */
+.rm-table { width: min(920px, 100%); background: rgba(0,0,0,.2); border: 1px solid rgba(255,255,255,.14); border-radius: 14px; padding: 8px 10px 10px; display: flex; flex-direction: column; }
+.rm-table.laying { border-color: rgba(242,193,78,.6); }
+.rm-table-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.rm-table-title { font-size: .7rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.rm-table-tip { font-size: .76rem; color: var(--accent); }
+.rm-table-empty { border: 2px dashed rgba(255,255,255,.22); border-radius: 10px; padding: 12px 14px; font-size: .85rem; line-height: 1.4; opacity: .85; text-align: center; }
+.rm-rows { display: grid; grid-template-columns: 1fr; gap: 6px; }
+@media (min-width: 900px) { .rm-rows { grid-template-columns: 1fr 1fr; } }
+.rm-owner-row { display: grid; grid-template-columns: 96px 1fr; gap: 8px; align-items: start; padding: 6px 8px; background: rgba(0,0,0,.14); border-radius: 10px; }
+.rm-owner { display: flex; flex-direction: column; min-width: 0; padding-top: 4px; }
+.rm-owner b { font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rm-owner span { font-size: .72rem; opacity: .75; }
+.rm-owner-row.me .rm-owner b { color: var(--accent); }
+.rm-owner-melds { display: flex; flex-wrap: wrap; gap: 8px; }
+.rm-meld { background: rgba(0,0,0,.25); border-radius: 10px; padding: 3px 6px 5px; border: 2px solid transparent; display: flex; flex-direction: column; gap: 2px; }
+.rm-kind { font-size: .58rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.rm-kind.set { color: #93c5fd; }
+.rm-kind.run { color: #86efac; }
 .rm-meld.fits { cursor: pointer; border-color: var(--accent); box-shadow: 0 0 14px rgba(242,193,78,.6); animation: blink 1.2s ease-in-out infinite; }
 .rm-meld-cards { display: flex; }
 .rm-meld-cards .rm-card + .rm-card { margin-left: -6px; }
-.rm-by { font-size: .66rem; text-align: center; opacity: .75; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+/* The selection line in the turn controls */
+.rm-selection { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin: -2px 0 8px; }
+.rm-sel-label { font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.rm-sel-cards { display: flex; }
+.rm-sel-cards .rm-card + .rm-card { margin-left: -4px; }
+.rm-verdict { font-size: .82rem; font-weight: 700; color: #b45309; }
+.rm-verdict.ok { color: #15803d; }
+/* Poker: folding when checking is free asks twice */
+.betbar button.fold.confirm { background: #fee2e2; border-color: #fca5a5; color: #991b1b; font-weight: 700; }
+.betbar .fold-warn { color: #991b1b; font-size: .85rem; margin-bottom: 6px; }
 @media (max-width: 640px) {
   .opp-row { gap: 4px; padding: 6px 4px 0; }
   .seat.seat-opp { min-width: 0; max-width: 118px; padding: 3px 8px; }
@@ -561,7 +599,12 @@ table.auction.light .suit-black { color: #111; }
   .rm-r { font-size: .78rem; }
   .rm-s { font-size: .8rem; }
   .rm-discard { padding: 4px 5px; gap: 2px; }
-  .rm-melds { gap: 6px; }
+  .rm-pile-discard { flex: 1 1 auto; }
+  .rm-sub { display: block; margin: 2px 0 0; }
+  .rm-table { padding: 6px 7px 8px; }
+  .rm-owner-row { grid-template-columns: 58px 1fr; gap: 6px; }
+  .rm-owner b { font-size: .78rem; }
+  .rm-owner-melds { gap: 5px; }
   .rm-meld-cards .rm-card + .rm-card { margin-left: -5px; }
 }
 /* ---------- poker ---------- */
@@ -612,3 +655,18 @@ table.auction.light .suit-black { color: #111; }
   .seat-opp .bubble::after { display: none; }
   .opp-hand.shown .card.small { width: 26px; height: 38px; }
 }
+/* Rummy on a phone: the melds need the room. Opponents sit in one row that scrolls sideways (the
+   player on turn is scrolled into view), and your own seat box is left out: the score strip and your
+   hand already show it. */
+@media (max-width: 640px) {
+  .felt.rummy .opp-row { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding: 6px 6px 12px; scrollbar-width: none; }
+  .felt.rummy .opp-row::-webkit-scrollbar { display: none; }
+  .felt.rummy .opp-row > :first-child { margin-left: auto; }
+  .felt.rummy .opp-row > :last-child { margin-right: auto; }
+  .felt.rummy .seat.seat-opp { flex: none; max-width: 116px; }
+  .felt.rummy .rummy-board { margin: 0 4px 40px; }
+}
+/* Your own seat box adds nothing in rummy (the score strip shows your cards and points): leave it out. */
+.felt.rummy .seat-bottom { display: none; }
+.felt.rummy .status { bottom: 8px; }
+.felt.rummy .rummy-board { margin-bottom: 44px; }

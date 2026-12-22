@@ -1,4 +1,4 @@
-import { Card, Suit } from './cards';
+import { Card, Seed, Suit } from './cards';
 import { Play } from './trick';
 
 export type GameId = 'hearts' | 'callbridge' | 'twentynine' | 'bridge' | 'rummy500' | 'holdem';
@@ -82,6 +82,8 @@ export interface PokerTableView {
   /** This viewer, on turn: what it costs to stay in and the range of raises ("raise to" totals). */
   toCall: number;
   canCheck: boolean;
+  /** Raising is possible (someone could still answer it, and no short all-in has closed it). */
+  canRaise: boolean;
   minRaiseTo: number;
   maxRaiseTo: number;       // all in
   myHand: string | null;    // e.g. "Pair of Kings", once the flop is out
@@ -100,6 +102,8 @@ export interface RummyTableView {
   stock: number;
   discard: Card[];          // bottom first; the whole pile is spread face up
   melds: RummyMeldView[];
+  /** Points each seat has put on the table this hand (its melds and lay-offs). */
+  points: number[];
   /** This viewer's turn: 'draw' (take a card) or 'meld' (meld, lay off, then discard); null otherwise. */
   stage: 'draw' | 'meld' | null;
   /** A card taken from the discard pile that must be melded or laid off this turn. */
@@ -203,7 +207,8 @@ export interface GameEngine<S = any, O = any, V extends BaseView = BaseView> {
   optionFields: OptionField[];
   /** Number of seats for these options (default 4). Seats are numbered 0..n-1, play goes up the numbers. */
   playerCount?(options: O): number;
-  init(options: O, seed: number): S;
+  /** seed: a 128-bit key for real games, or a number in tests (see Seed in core/cards). */
+  init(options: O, seed: Seed): S;
   apply(state: S, seat: number, action: Action): { state: S } | { error: string };
   /** Seats whose input the game is waiting for. Empty = waiting on a system step (or over). */
   pending(state: S): number[];
@@ -213,6 +218,11 @@ export interface GameEngine<S = any, O = any, V extends BaseView = BaseView> {
   isOver(state: S): boolean;
   /** Bots see only their own view, so they cannot cheat. */
   botAct(view: V, rand: () => number, level?: BotLevel): Action;
+  /**
+   * A move that is always accepted for `seat` now, used if a bot's move is refused. Games whose UI
+   * has no prompt buttons or legal-card list (rummy, poker) must provide it, or a table could stall.
+   */
+  fallback?(state: S, seat: number): Action | null;
 }
 
 export const NEXT = (seat: number, n = 1) => (seat + n) % 4;

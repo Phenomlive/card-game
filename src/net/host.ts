@@ -1,6 +1,7 @@
 import { Peer, type DataConnection } from 'peerjs';
 import { Action, GameId } from '../core/types';
-import { RoomCore, Sink, newLobby } from './core';
+import { CoreHooks, RoomCore, RoomSnapshot, Sink, newLobby } from './core';
+import { clearSavedGame, saveGame } from './saved';
 import { loadOptions, loadTurnSeconds, myToken, saveOptions, saveTurnSeconds } from './identity';
 import { ClientMsg, HostMsg, PEER_PREFIX, Room, RoomListener, makeCode } from './protocol';
 import { ICE_SERVERS } from './ice';
@@ -16,25 +17,50 @@ export class HostRoom implements Room {
   private closed = false;
   private me = myToken();
 
-  constructor(name: string, gameId: GameId, online: boolean, private l: RoomListener) {
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** `resume`: a game against bots saved in this browser, to carry on with. */
+  constructor(name: string, gameId: GameId, online: boolean, private l: RoomListener, resume?: RoomSnapshot) {
     this.role = online ? 'host' : 'local';
-    this.core = new RoomCore(newLobby(gameId, loadOptions(gameId), loadTurnSeconds(online), online, null), this.me, {
+    const hooks: CoreHooks = {
       optionsFor: loadOptions,
       settings: lobby => {
         saveOptions(lobby.gameId, lobby.options);
         saveTurnSeconds(online, lobby.turnSeconds);
       },
-    });
+      // Games against bots are saved as they go, so a refresh or a closed tab doesn't lose them.
+      changed: online ? undefined : () => this.scheduleSave(),
+    };
+    if (resume && !online) {
+      // This tab may have a new player token: the saved game's human seat is ours.
+      for (const s of resume.lobby.seats) if (s.kind === 'human') s.token = this.me;
+      this.core = RoomCore.restore({ ...resume, owner: this.me }, hooks);
+      this.core.resume();
+    } else {
+      this.core = new RoomCore(newLobby(gameId, loadOptions(gameId), loadTurnSeconds(online), online, null), this.me, hooks);
+    }
     // The host is just another player whose messages arrive without a network in between.
     const local: Sink = { id: 'local', send: m => this.toListener(m), close() {} };
     queueMicrotask(() => this.core.hello(this.me, name, local));
     if (online) this.openPeer();
   }
 
+  private scheduleSave() {
+    if (this.saveTimer || this.closed) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      const r = this.core.runner;
+      if (!this.core.lobby.started || !r) return;
+      if (r.engine.isOver(r.state)) clearSavedGame();
+      else saveGame(this.core.snapshot());
+    }, 800);
+  }
+
   private toListener(m: HostMsg) {
     if (m.t === 'lobby') this.l.lobby(m.lobby, m.you);
     else if (m.t === 'view') this.l.view(m.view, m.names);
     else if (m.t === 'error') this.l.error(m.msg);
+    else if (m.t === 'info') this.l.info(m.msg);
   }
 
   // ---------- networking ----------
@@ -79,7 +105,8 @@ export class HostRoom implements Room {
     conn.on('data', raw => {
       const msg = raw as ClientMsg;
       if (msg?.t === 'hello') {
-        token = String(msg.token);
+        if (typeof msg.token !== 'string' || (token && token !== msg.token)) return; // one connection, one player
+        token = msg.token.slice(0, 64);
         this.core.hello(token, msg.name, sink);
       } else if (token) this.core.message(token, msg);
     });
