@@ -40,11 +40,14 @@ describe('rummy melds', () => {
     expect(layOff({ kind: 'set', cards: ['H5', 'S5', 'D5'] }, ['H6'])).toBeNull();
   });
 
-  it('points: ace 15, or 1 when low', () => {
+  it('points: face value for 2–9 (or 5 each), 10 for tens and pictures, ace 15 or 1 when low', () => {
     expect(cardPoints('S14')).toBe(15);
     expect(cardPoints('S14', true)).toBe(1);
     expect(cardPoints('S10')).toBe(10);
-    expect(cardPoints('S9')).toBe(5);
+    expect(cardPoints('S9')).toBe(9);
+    expect(cardPoints('S2')).toBe(2);
+    expect(cardPoints('S9', false, true)).toBe(5);
+    expect(cardPoints('S13', false, true)).toBe(10);
   });
 
   it('finds a use for a card', () => {
@@ -62,8 +65,9 @@ describe('rummy 500 turns', () => {
     s = act(s, 1, { type: 'drawStock' });
     expect(s.hands[1]).toContain('D2');
     s = act(s, 1, { type: 'meld', cards: ['H5', 'H6', 'H7'] });
-    expect(meldPoints(s.melds)[1]).toBe(15);
-    expect(E.viewFor(s, 0, names).rummy!.points).toEqual([0, 15, 0, 0]); // shown in the melds area
+    expect(meldPoints(s.melds)[1]).toBe(18); // 5 + 6 + 7
+    expect(meldPoints(s.melds, 4, true)[1]).toBe(15); // 5 each
+    expect(E.viewFor(s, 0, names).rummy!.points).toEqual([0, 18, 0, 0]); // shown in the melds area
     expect(err(s, 1, { type: 'meld', cards: ['S13', 'D11', 'D2'] })).toMatch(/not a set/);
     s = act(s, 1, { type: 'discard', card: 'S13' });
     expect(s.turn).toBe(2);
@@ -72,7 +76,7 @@ describe('rummy 500 turns', () => {
     s = { ...s, hands: [s.hands[0], s.hands[1], ['H8', 'C9'], s.hands[3]] };
     s = act(s, 2, { type: 'drawStock' });
     s = act(s, 2, { type: 'layoff', meld: 0, cards: ['H8'] });
-    expect(meldPoints(s.melds)).toEqual([0, 15, 5, 0]);
+    expect(meldPoints(s.melds)).toEqual([0, 18, 8, 0]);
   });
 
   it('taking from deep in the pile takes everything above, and the card must be used', () => {
@@ -105,8 +109,15 @@ describe('rummy 500 turns', () => {
     s = act(s, 1, { type: 'drawStock' });
     s = act(s, 1, { type: 'meld', cards: ['H5', 'H6', 'H7'] });
     expect(s.phase).toBe('roundDone');
-    expect(s.history[0]).toEqual([-25, 15, -5, -10]);
+    expect(s.history[0]).toEqual([-25, 18, -4, -14]); // face value: 5+6+7 melded; 4 and 5+9 left in hand
     expect(E.viewFor(s, 0, names).splash?.title).toBe('B went out');
+  });
+
+  it('with "5 each", every number card scores 5', () => {
+    let s = setup({ hands: [['S14', 'C10'], ['H5', 'H6'], ['C4'], ['C5', 'D9']], stock: ['H7', 'D3'], opts: { ...E.defaultOptions, numberPoints: 'five' } });
+    s = act(s, 1, { type: 'drawStock' });
+    s = act(s, 1, { type: 'meld', cards: ['H5', 'H6', 'H7'] });
+    expect(s.history[0]).toEqual([-25, 15, -5, -10]);
   });
 
   it('with the option on, you keep a card to discard', () => {
@@ -151,7 +162,7 @@ describe('rummy 500 with 2 to 8 players', () => {
     let s = setup({ hands: [['C2'], ['S14', 'S2', 'C9', 'C13'], ['C4'], ['C5']], stock: ['S3', 'D3'] });
     s = act(s, 1, { type: 'drawStock' });
     s = act(s, 1, { type: 'meld', cards: ['S14', 'S2', 'S3'] });
-    expect(meldPoints(s.melds)[1]).toBe(1 + 5 + 5);
+    expect(meldPoints(s.melds)[1]).toBe(1 + 2 + 3);
   });
 
   it('turns go round every seat, and whole games finish', () => {

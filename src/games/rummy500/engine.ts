@@ -14,6 +14,8 @@ export interface RummyOptions {
   players: number;        // 2–8; five or more play with two decks
   target: number;
   discardToGoOut: boolean; // going out needs a final discard
+  /** face: 2–9 score their number; five: 5 each (Pagat's version). */
+  numberPoints: 'face' | 'five';
   botLevel: BotLevel;
 }
 
@@ -75,9 +77,9 @@ function deal(s: RummyState): RummyState {
 }
 
 /** Points each seat has on the table this hand. */
-export function meldPoints(melds: Meld[], n = 4): number[] {
+export function meldPoints(melds: Meld[], n = 4, flat = false): number[] {
   const pts: number[] = Array(n).fill(0);
-  for (const m of melds) m.cards.forEach((c, i) => (pts[m.owners[i]] += cardPoints(c, m.kind === 'run' && m.lowAce)));
+  for (const m of melds) m.cards.forEach((c, i) => (pts[m.owners[i]] += cardPoints(c, m.kind === 'run' && m.lowAce, flat)));
   return pts;
 }
 
@@ -98,8 +100,9 @@ export function takeable(s: RummyState, seat: number): number[] {
 }
 
 function scoreRound(s: RummyState): RummyState {
-  const melded = meldPoints(s.melds, seatsOf(s));
-  const held = s.hands.map(handPoints);
+  const flat = s.opts.numberPoints === 'five';
+  const melded = meldPoints(s.melds, seatsOf(s), flat);
+  const held = s.hands.map(h => handPoints(h, flat));
   const delta = melded.map((m, i) => m - held[i]);
   const scores = s.scores.map((v, i) => v + delta[i]);
   const summary = [
@@ -209,7 +212,7 @@ function speechFor(s: RummyState, a: Action, res: { state: RummyState } | { erro
 export const rummyEngine: GameEngine<RummyState, RummyOptions, RummyView> = {
   id: 'rummy500',
   name: 'Rummy 500',
-  defaultOptions: { players: 4, target: 500, discardToGoOut: false, botLevel: 'normal' },
+  defaultOptions: { players: 4, target: 500, discardToGoOut: false, numberPoints: 'face', botLevel: 'normal' },
   optionFields: [
     {
       key: 'players', label: 'Players', type: 'select', group: 'Table',
@@ -217,6 +220,11 @@ export const rummyEngine: GameEngine<RummyState, RummyOptions, RummyView> = {
       help: 'Two players get 13 cards each, more get 7. With five or more, two decks are used.',
     },
     { key: 'target', label: 'Play to', type: 'number', min: 100, max: 1000, step: 50, group: 'Game length', help: 'The first to reach it wins (the highest score if several do)' },
+    {
+      key: 'numberPoints', label: 'Number cards score', type: 'select', group: 'Scoring',
+      choices: [{ value: 'face', label: 'Face value' }, { value: 'five', label: '5 each' }],
+      help: 'Cards 2 to 9: their number (a 7 scores 7), or 5 each. Tens and pictures are 10, aces 15 (1 when low).',
+    },
     { key: 'discardToGoOut', label: 'Must discard to go out', type: 'bool', group: 'Playing', help: 'Off: you can go out by melding your last cards' },
     BOT_LEVEL_FIELD,
   ],
@@ -250,7 +258,7 @@ export const rummyEngine: GameEngine<RummyState, RummyOptions, RummyView> = {
     const mine = s.turn === seat && (s.phase === 'draw' || s.phase === 'meld');
     const n = seatsOf(s);
     const seats = Array.from({ length: n }, (_, i) => i);
-    const melded = meldPoints(s.melds, n);
+    const melded = meldPoints(s.melds, n, s.opts.numberPoints === 'five');
     let status = '';
     if (s.phase === 'draw') status = mine ? (s.stock.length ? 'Your turn: draw a card' : 'The stock is empty: take from the pile or end the hand') : `${nm(s.turn)} is drawing…`;
     else if (s.phase === 'meld') status = mine ? (s.mustUse ? `Meld the ${cardLabel(s.mustUse)} you took, then discard` : 'Meld or lay off, then discard a card') : `${nm(s.turn)} is playing…`;

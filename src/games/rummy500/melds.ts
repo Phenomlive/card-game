@@ -8,14 +8,18 @@ export interface MeldShape {
   lowAce: boolean; // the run uses the ace as 1 (A-2-3…)
 }
 
-/** Points for a card: 2–9 are 5, tens and pictures 10, an ace 15, or 1 when it's low in a run (A-2-3). */
-export function cardPoints(c: Card, lowAce = false): number {
+/**
+ * Points for a card: 2–9 their face value (or 5 each with lat), tens and pictures 10, an ace 15,
+ * or 1 when it's low in a run (A-2-3).
+ */
+export function cardPoints(c: Card, lowAce = false, flat = false): number {
   const r = rankOf(c);
   if (r === 14) return lowAce ? 1 : 15;
-  return r >= 10 ? 10 : 5;
+  if (r >= 10) return 10;
+  return flat ? 5 : r;
 }
 
-export const handPoints = (hand: Card[]) => hand.reduce((n, c) => n + cardPoints(c), 0);
+export const handPoints = (hand: Card[], flat = false) => hand.reduce((n, c) => n + cardPoints(c, false, flat), 0);
 
 /** The meld these cards make on their own, or null. */
 export function meldShape(cards: Card[]): MeldShape | null {

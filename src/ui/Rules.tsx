@@ -74,7 +74,7 @@ const RULES: Record<GameId, { title: string; body: string[] }> = {
       'You may also lay off cards on any meld on the table, yours or anyone’s, to extend it. The cards you lay off score for you.',
       'End your turn by discarding one card. You can’t throw back the single card you just took from the pile.',
       'The hand ends when someone has no cards left (going out; by default you may go out by melding everything, or the option makes you keep a card to discard), or when the stock runs out: then you may only take from the pile if you use the card, otherwise end the hand.',
-      'Scoring: every card you put on the table scores for you, every card left in your hand counts against you. 2–9 are 5 points, 10 J Q K are 10, an ace is 15 (only 1 when played low in A-2-3; always 15 in your hand).',
+      'Scoring: every card you put on the table scores for you, every card left in your hand counts against you. 2–9 score their number (a 7 is 7; or 5 each with the lobby option), 10 J Q K are 10, an ace is 15 (only 1 when played low in A-2-3; always 15 in your hand).',
       'The first player to reach 500 (adjustable) wins; if several do in the same hand, the highest score wins.',
     ],
   },
