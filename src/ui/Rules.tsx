@@ -31,6 +31,7 @@ const RULES: Record<GameId, { title: string; body: string[] }> = {
       'Option: “Calling for trump is optional” — when void you may just discard any card. When off, a void player must call for trump.',
       'Double / Redouble (optional): after the contract is set, and while everyone still holds only their first 4 cards, opponents may double (×2), then the bidder may redouble (×4). The other 4 cards are dealt after that.',
       'Pair (optional): once trump is revealed and your side has won a trick, holding the K and Q of trump you may show the pair. The bid target moves 4 in your side’s favour (never below 16 or above 28).',
+      'Redeals (each can be turned off in the lobby): a player whose first 4 cards have no points (no J, 9, A or 10) may ask for the cards to be dealt again; a player dealt all four jacks in the first 4 cards gets an automatic redeal; and when trump is revealed, if the bidder’s two opponents were dealt no trump card at all, the hand is thrown in. A thrown-in hand scores nothing, and the same dealer deals again.',
       'Single hand (optional): after all 8 cards are dealt, a player may declare they will win all 8 tricks alone with no trump while their partner sits out.',
       'Scoring: the bidding side gets +1 game point if their card points reach the target, otherwise −1 (×2/×4 if doubled). First side to +6 wins; a side at −6 loses (configurable).',
     ],

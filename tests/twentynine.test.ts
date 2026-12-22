@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { twentyNineEngine as E, legalCards, TwentyNineState } from '../src/games/twentynine/engine';
 import { simulate } from './helpers';
 
-const o = E.defaultOptions;
+// Tests that script exact deals and bids turn the redeal rules off (they're tested on their own below).
+const o = { ...E.defaultOptions, redealNoPoints: false, redealFourJacks: false, redealNoTrump: false };
 
 function playState(over: Partial<TwentyNineState>): TwentyNineState {
   const s = E.init(o, 5);
@@ -187,7 +188,7 @@ describe('29 simulations', () => {
 describe('29: the contract stays secret from the other players', () => {
   it('during the double phase, opponents and partner see the same thing whatever the bidder chose', () => {
     const names = ['A', 'B', 'C', 'D'];
-    let s = E.init(E.defaultOptions, 21);
+    let s = E.init(o, 21);
     for (let i = 0; i < 50 && s.phase === 'bid'; i++) {
       const seat = E.pending(s)[0];
       const r = E.apply(s, seat, E.botAct(E.viewFor(s, seat, names), () => 0.5));
@@ -207,4 +208,85 @@ describe('29: the contract stays secret from the other players', () => {
     const base = seen('H');
     for (const choice of ['S', 'D', 'C', 'nt', 'reverse', 'seventh']) expect(seen(choice)).toEqual(base);
   });
+});
+
+describe('29: redeals', () => {
+  const names = ['A', 'B', 'C', 'D'];
+
+  it('a player with no points in the first 4 cards may ask for a redeal', () => {
+    // Deal until someone has no points (common), with the rule on.
+    let s: TwentyNineState | null = null;
+    for (let seed = 1; seed < 200 && !s; seed++) {
+      const t = E.init(E.defaultOptions, seed);
+      if (t.phase === 'askRedeal') s = t;
+    }
+    expect(s).not.toBeNull();
+    const asked = E.pending(s!);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const i of asked) expect(s!.hands[i].every(c => ![11, 9, 14, 10].includes(Number(c.slice(1))))).toBe(true);
+    const v = E.viewFor(s!, asked[0], names);
+    expect(v.prompt?.buttons.map(b => b.label)).toEqual(['Redeal', 'Play on']);
+    // Others don't get the question.
+    const other = [0, 1, 2, 3].find(i => !asked.includes(i))!;
+    expect(E.viewFor(s!, other, names).prompt).toBeNull();
+    // Saying yes throws the cards in; the same dealer deals again.
+    const r = E.apply(s!, asked[0], { type: 'redeal', yes: true });
+    if ('error' in r) throw new Error(r.error);
+    expect(r.state.phase).toBe('thrownIn');
+    expect(E.viewFor(r.state, other, names).splash?.title).toBe('Cards thrown in');
+    const again = E.systemStep(r.state)!.state;
+    expect(again.dealer).toBe(s!.dealer);
+    expect(again.dealNo).toBe(s!.dealNo + 1);
+    // Saying no (everyone asked): bidding starts.
+    let t = s!;
+    for (const i of asked) t = (E.apply(t, i, { type: 'redeal', yes: false }) as any).state;
+    expect(t.phase).toBe('bid');
+  });
+
+  it('all four jacks in the first 4 cards: thrown in at once', () => {
+    let found = false;
+    for (let seed = 1; seed < 200000 && !found; seed++) {
+      const t = E.init({ ...E.defaultOptions, redealNoPoints: false }, seed);
+      if (t.phase === 'thrownIn') {
+        found = true;
+        expect(t.thrownIn).toMatch(/all four jacks/);
+        expect(t.hands.some(h => h.filter(c => c.endsWith('11')).length === 4)).toBe(true);
+      }
+    }
+    expect(found).toBe(true);
+  });
+
+  it('when trump is revealed and the opponents were dealt no trump, the hand is thrown in', () => {
+    // Bidder seat 1 chooses hearts; give the opponents (0 and 2) no hearts at all.
+    const o2 = { ...E.defaultOptions, redealNoPoints: false, redealFourJacks: false, allowDouble: false, allowSingleHand: false };
+    let s = E.init(o2, 4);
+    const all = [...s.hands.flat(), ...s.stock.flat()];
+    const hearts = all.filter(c => c[0] === 'H');
+    const rest = all.filter(c => c[0] !== 'H');
+    // Seat 1 and 3 get all 8 hearts; 0 and 2 get none.
+    const eight = (cards: string[], k: number) => cards.slice(k * 8, k * 8 + 8);
+    const by = [eight(rest, 0), hearts.slice(0, 4).concat(rest.slice(24, 28)), eight(rest, 1), hearts.slice(4, 8).concat(rest.slice(28, 32))];
+    s = { ...s, hands: by.map(h => h.slice(0, 4)), stock: by.map(h => h.slice(4, 8)) };
+    s = (E.apply(s, 1, { type: 'bid', n: 16 }) as any).state;
+    for (const p of [2, 3, 0]) s = (E.apply(s, p, { type: 'passBid' }) as any).state;
+    s = (E.apply(s, 1, { type: 'trump', choice: 'H' }) as any).state;
+    expect(s.phase).toBe('play');
+    // Play until someone may call for trump, then call.
+    for (let k = 0; k < 40 && s.phase !== 'thrownIn'; k++) {
+      const seat = E.pending(s)[0];
+      if (seat === undefined) { s = E.systemStep(s)!.state; continue; }
+      const v = E.viewFor(s, seat, names);
+      const reveal = v.prompt?.buttons.find(b => b.action.type === 'reveal');
+      const r = E.apply(s, seat, reveal ? reveal.action : E.botAct(v, () => 0.3));
+      if ('error' in r) throw new Error(r.error);
+      s = r.state;
+    }
+    expect(s.phase).toBe('thrownIn');
+    expect(E.viewFor(s, 0, names).status).toMatch(/Trump is Hearts and A and C were dealt none/);
+    const scores = s.scores.slice();
+    const next = E.systemStep(s)!.state;
+    expect(next.scores).toEqual(scores);
+    expect(next.dealer).toBe(s.dealer);
+  });
+
 });

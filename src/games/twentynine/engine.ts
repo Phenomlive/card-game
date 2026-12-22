@@ -16,6 +16,12 @@ export interface TwentyNineOptions {
   allowDouble: boolean;
   allowSingleHand: boolean;
   singleHandPoints: number;
+  /** A player whose first 4 cards have no points (no J, 9, A or 10) may ask for a redeal. */
+  redealNoPoints: boolean;
+  /** First 4 cards are all four jacks: thrown in and redealt. */
+  redealFourJacks: boolean;
+  /** When trump is revealed and the bidder's opponents were dealt no trump at all: thrown in and redealt. */
+  redealNoTrump: boolean;
   botLevel: BotLevel;
 }
 
@@ -24,7 +30,7 @@ export interface TwentyNineState {
   seed: Seed;
   dealNo: number;
   dealer: number;
-  phase: 'bid' | 'trump' | 'double' | 'single' | 'play' | 'trickDone' | 'roundDone' | 'over';
+  phase: 'askRedeal' | 'bid' | 'trump' | 'double' | 'single' | 'play' | 'trickDone' | 'thrownIn' | 'roundDone' | 'over';
   hands: Card[][];
   stock: Card[][];
   turn: number;
@@ -59,6 +65,12 @@ export interface TwentyNineState {
   said?: Speech | null;
   /** Cards from finished tricks this hand (optional: rooms saved before it existed lack it). */
   played?: Card[];
+  /** Players with no points in their first 4 cards: null = still to answer, true = asked for a redeal. */
+  redealAsk?: (boolean | null)[] | null;
+  /** Why the cards were thrown in (shown while they are dealt again). */
+  thrownIn?: string | null;
+  /** All 8 cards each player was dealt (for the no-trump redeal check). */
+  dealt?: Card[][] | null;
 }
 
 export type TwentyNineView = BaseView & {
@@ -87,13 +99,27 @@ function deal(s: TwentyNineState): TwentyNineState {
   const deck = shuffle(makeDeck(RANKS_29), dealRng(s.seed, s.dealNo));
   const hands = [0, 1, 2, 3].map(i => deck.slice(i * 8, i * 8 + 4));
   const stock = [0, 1, 2, 3].map(i => deck.slice(i * 8 + 4, i * 8 + 8));
-  return {
+  const t: TwentyNineState = {
     ...s, dealNo: s.dealNo + 1, phase: 'bid', hands, stock, turn: NEXT(s.dealer), bids: [null, null, null, null],
     highBid: 0, bidder: -1, kind: null, trump: null, trumpCard: null, revealed: false, revealedBy: null, mustTrump: null,
     target: 0, mult: 1, doubleQueue: [], doubleStage: 'double', doubledBy: null, singleAnswers: [null, null, null, null],
     single: null, trick: [], tricksPlayed: 0, points: [0, 0], tricksWon: [0, 0, 0, 0], wonSinceReveal: [false, false],
-    pairBy: null, lastTrick: null, roundSummary: null, log: [], played: [],
+    pairBy: null, lastTrick: null, roundSummary: null, log: [], played: [], redealAsk: null, thrownIn: null, dealt: null,
   };
+  return checkDeal(t);
+}
+
+/** Redeal rules on the first 4 cards: all four jacks (automatic), or no points (that player may ask). */
+function checkDeal(t: TwentyNineState): TwentyNineState {
+  if (t.opts.redealFourJacks) {
+    const j = t.hands.findIndex(h => h.filter(c => rankOf(c) === 11).length === 4);
+    if (j >= 0) return { ...t, phase: 'thrownIn', thrownIn: `#${j} was dealt all four jacks` };
+  }
+  if (t.opts.redealNoPoints) {
+    const ask = t.hands.map(h => (sumPoints(h) === 0 ? null : false));
+    if (ask.some(x => x === null)) return { ...t, phase: 'askRedeal', redealAsk: ask };
+  }
+  return t;
 }
 
 function nextPlayer(s: TwentyNineState, seat: number): number {
@@ -113,7 +139,7 @@ function afterTrumpChosen(s: TwentyNineState): TwentyNineState {
 /** The remaining 4 cards are dealt only after trump is chosen and doubling is settled. */
 function dealRest(s: TwentyNineState): TwentyNineState {
   const hands = s.hands.map((h, i) => [...h, ...s.stock[i]]);
-  const next: TwentyNineState = { ...s, hands, stock: [[], [], [], []] };
+  const next: TwentyNineState = { ...s, hands, stock: [[], [], [], []], dealt: hands };
   if (s.kind !== 'seventh') return next;
   const card = hands[s.bidder][6];
   return { ...next, trump: suitOf(card), trumpCard: card };
@@ -237,7 +263,8 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
   name: '29',
   defaultOptions: {
     targetPoints: 6, minBid: 16, trumpRevealOptional: true, allowNoTrump: true, allowReverse: true, allowSeventh: true,
-    allowPair: true, allowDouble: true, allowSingleHand: true, singleHandPoints: 3, botLevel: 'normal',
+    allowPair: true, allowDouble: true, allowSingleHand: true, singleHandPoints: 3,
+    redealNoPoints: true, redealFourJacks: true, redealNoTrump: true, botLevel: 'normal',
   },
   optionFields: [
     { key: 'targetPoints', label: 'Game points to win (or lose)', type: 'number', min: 1, max: 20, group: 'Game' },
@@ -250,6 +277,9 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
     { key: 'allowDouble', label: 'Double / redouble', type: 'bool', group: 'Extras', help: 'Decided on the first 4 cards' },
     { key: 'allowSingleHand', label: 'Single hand', type: 'bool', group: 'Extras', help: 'Win all 8 tricks alone, partner sits out' },
     { key: 'singleHandPoints', label: 'Single hand worth', type: 'number', min: 1, max: 6, group: 'Extras', showIf: { key: 'allowSingleHand', is: true } },
+    { key: 'redealNoPoints', label: 'Redeal: no points in the first 4 cards', type: 'bool', group: 'Redeals', help: 'A player with no J, 9, A or 10 may ask for the cards to be dealt again' },
+    { key: 'redealFourJacks', label: 'Redeal: all four jacks in the first 4 cards', type: 'bool', group: 'Redeals', help: 'The cards are thrown in and dealt again' },
+    { key: 'redealNoTrump', label: 'Redeal: opponents have no trump', type: 'bool', group: 'Redeals', help: 'When trump is revealed, if the bidder’s opponents were dealt no trump card at all, the hand is thrown in' },
     BOT_LEVEL_FIELD,
   ],
 
@@ -270,6 +300,7 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
 
   pending(s) {
     if (s.phase === 'single') return [0, 1, 2, 3].filter(i => s.singleAnswers[i] === null);
+    if (s.phase === 'askRedeal') return [0, 1, 2, 3].filter(i => s.redealAsk?.[i] === null);
     if (['bid', 'trump', 'double', 'play'].includes(s.phase)) return [s.turn];
     return [];
   },
@@ -292,6 +323,8 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
       return { state: next, delay: 1300 };
     }
     if (s.phase === 'roundDone') return { state: deal({ ...s, dealer: NEXT(s.dealer) }), delay: 7000 };
+    // Thrown in: the same dealer deals again, nobody scores.
+    if (s.phase === 'thrownIn') return { state: deal(s), delay: 3500 };
     return null;
   },
 
@@ -305,6 +338,22 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
     let status = '';
     const turnName = s.turn === seat ? 'You' : nm(s.turn);
     switch (s.phase) {
+      case 'askRedeal': {
+        const mine = s.redealAsk?.[seat] === null;
+        status = mine ? 'No points in your cards' : 'Waiting for a redeal decision…';
+        if (mine)
+          prompt = {
+            title: 'Your 4 cards have no points (no J, 9, A or 10). Throw them in and deal again?',
+            buttons: [
+              { label: 'Redeal', action: { type: 'redeal', yes: true }, primary: true },
+              { label: 'Play on', action: { type: 'redeal', yes: false } },
+            ],
+          };
+        break;
+      }
+      case 'thrownIn':
+        status = `Cards thrown in: ${fix(s.thrownIn ?? '')} — dealing again…`;
+        break;
       case 'bid': {
         status = s.turn === seat ? 'Your bid' : `${nm(s.turn)} is bidding…`;
         if (s.turn === seat) {
@@ -447,7 +496,10 @@ export const twentyNineEngine: GameEngine<TwentyNineState, TwentyNineOptions, Tw
       },
       scoreboard,
       trump: trumpInfo(s, seat, knownTrump),
-      splash: splashFor(s, seat, nm),
+      splash:
+        s.phase === 'thrownIn' && s.thrownIn
+          ? { key: `thrown-${s.dealNo}`, label: 'Redeal', symbol: '↻', title: 'Cards thrown in', detail: fix(s.thrownIn) }
+          : splashFor(s, seat, nm),
       speech: s.said ?? null,
       roundSummary: s.roundSummary ? [...s.roundSummary, ...s.log].map(fix) : null,
       over: s.phase === 'over',
@@ -526,9 +578,24 @@ function apply29(s: TwentyNineState, seat: number, a: Action): { state: TwentyNi
       }
       return { state: startPlay({ ...s, singleAnswers: ans, single, mult: single !== null ? 1 : s.mult }) };
     }
+    case 'redeal': {
+      if (s.phase !== 'askRedeal' || s.redealAsk?.[seat] !== null) return { error: 'There is nothing to answer' };
+      if (a.yes) return { state: { ...s, phase: 'thrownIn', thrownIn: `#${seat} had no points and asked for a redeal` } };
+      const ask = s.redealAsk!.slice();
+      ask[seat] = false;
+      return { state: { ...s, redealAsk: ask, phase: ask.some(x => x === null) ? 'askRedeal' : 'bid' } };
+    }
     case 'reveal': {
       if (!canReveal(s, seat)) return { error: 'You cannot call for trump now' };
-      return { state: { ...s, revealed: true, revealedBy: seat, mustTrump: seat, log: [...s.log, `#${seat} called for trump`] } };
+      const next: TwentyNineState = { ...s, revealed: true, revealedBy: seat, mustTrump: seat, log: [...s.log, `#${seat} called for trump`] };
+      // The bidder's opponents were dealt no trump at all: the hand is thrown in.
+      if (s.opts.redealNoTrump && isTrumpContract(next) && next.trump && next.dealt) {
+        const opp = [0, 1, 2, 3].filter(i => team(i) !== team(s.bidder));
+        if (opp.every(i => !next.dealt![i].some(c => suitOf(c) === next.trump))) {
+          return { state: { ...next, phase: 'thrownIn', thrownIn: `Trump is ${SUIT_NAME[next.trump]} and #${opp[0]} and #${opp[1]} were dealt none` } };
+        }
+      }
+      return { state: next };
     }
     case 'pair': {
       if (!canPair(s, seat)) return { error: 'You cannot declare a pair now' };

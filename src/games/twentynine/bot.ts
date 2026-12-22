@@ -36,6 +36,8 @@ const DECK = makeDeck(RANKS_29);
 export function twentyNineBot(v: TwentyNineView, rand: () => number, level: BotLevel = 'normal'): Action {
   const p = v.prompt;
   switch (v.phase) {
+    case 'askRedeal':
+      return { type: 'redeal', yes: true }; // a hand with no points: always worth throwing in
     case 'bid': {
       const bids = p!.buttons.filter(b => b.action.type === 'bid');
       if (!bids.length) return { type: 'passBid' };
